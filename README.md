@@ -25,3 +25,7 @@ Requires Node.js 24. Docker is needed only for the container tests.
 - `src/shared/`: code used by both
 - `docs/design-inicial.md`: design decisions and data model (Portuguese)
 - `docs/instalar-no-ha.md`: safe installation guide (Portuguese)
+
+## License
+
+[GNU General Public License v3.0](LICENSE)
