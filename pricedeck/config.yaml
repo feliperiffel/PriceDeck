@@ -2,6 +2,8 @@ name: PriceDeck
 version: "0.1.0"
 slug: pricedeck
 description: Compare grocery prices per unit and keep a shared shopping list
+url: https://github.com/feliperiffel/PriceDeck
+image: ghcr.io/feliperiffel/pricedeck
 arch:
   - amd64
   - aarch64

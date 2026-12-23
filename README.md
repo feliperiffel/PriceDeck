@@ -4,6 +4,11 @@ Home Assistant app that compares grocery prices **per unit** and keeps a shared 
 
 > Experimental. Version 0.1.0 only checks the phone camera, the Home Assistant user and the product sources.
 
+## Install
+
+Requires Home Assistant OS. In the **app store** (not the Marketplace), open the three dots menu,
+select **Repositories** and add `https://github.com/feliperiffel/PriceDeck`.
+
 ## Development
 
 Requires Node.js 24. Docker is needed only for the container tests.
@@ -20,6 +25,7 @@ Requires Node.js 24. Docker is needed only for the container tests.
 ## Layout
 
 - `pricedeck/`: Home Assistant app definition
+- `repository.yaml`: lets Home Assistant add this repository by link
 - `src/server/`: API, SQLite database and source connectors
 - `src/web/`: React interface
 - `src/shared/`: code used by both
