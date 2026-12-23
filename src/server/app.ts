@@ -1,9 +1,11 @@
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { normalizeBarcode } from '../shared/barcode.ts';
-import type { CaptureMethod, DiagnosticEntry, Me } from '../shared/types.ts';
+import type { CaptureMethod, DiagnosticEntry, Me, SaveRequest, ScanResult } from '../shared/types.ts';
+import { CatalogError, CatalogService } from './catalog.ts';
 import type { Db } from './db.ts';
 import type { LookupService } from './lookup.ts';
+import { saveSchema } from './save-schema.ts';
 import { currentUser } from './users.ts';
 import { VERSION } from './version.ts';
 
@@ -47,10 +49,35 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
 
   app.get('/api/me', async (request): Promise<Me> => ({ ...currentUser(db, request.headers), version: VERSION }));
 
-  app.get<{ Params: { barcode: string } }>('/api/lookup/:barcode', async (request, reply) => {
+  const catalog = new CatalogService(db);
+
+  app.get<{ Params: { barcode: string } }>('/api/scan/:barcode', async (request, reply) => {
     const barcode = normalizeBarcode(request.params.barcode);
     if (!barcode) return reply.code(400).send({ error: 'INVALID_BARCODE' });
-    return lookup.lookup(barcode);
+    const existing = catalog.findByBarcode(barcode, currentUser(db, request.headers).id);
+    const result: ScanResult = { barcode, existing, lookup: existing ? null : await lookup.lookup(barcode) };
+    return result;
+  });
+
+  app.get('/api/stores', async () => catalog.stores());
+  app.get('/api/groups', async () => catalog.groups());
+
+  app.get<{ Querystring: { q?: string } }>('/api/products', async (request) =>
+    catalog.search(String(request.query.q ?? '').slice(0, 100), currentUser(db, request.headers).id),
+  );
+
+  app.post<{ Body: SaveRequest }>('/api/save', { schema: { body: saveSchema } }, async (request, reply) => {
+    const body = request.body;
+    if (body.product.barcode !== null) {
+      body.product.barcode = normalizeBarcode(body.product.barcode);
+      if (!body.product.barcode) return reply.code(400).send({ error: 'INVALID' });
+    }
+    try {
+      return catalog.save(body, currentUser(db, request.headers).id);
+    } catch (error) {
+      if (!(error instanceof CatalogError)) throw error;
+      return reply.code(error.code === 'INVALID' ? 400 : 409).send({ error: error.code });
+    }
   });
 
   app.get('/api/diagnostics', async (): Promise<DiagnosticEntry[]> => {
@@ -78,14 +105,13 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
       const barcode = normalizeBarcode(request.body.barcode);
       if (!barcode) return reply.code(400).send({ error: 'INVALID_BARCODE' });
       const result = await lookup.lookup(barcode);
-      const trusted = result.needsConfirmation ? null : result.product;
       const entry: DiagnosticEntry = {
         barcode,
         method: request.body.method,
-        name: trusted?.name ?? null,
-        quantityText: trusted?.quantityText ?? null,
-        complete: result.complete && !result.needsConfirmation,
-        sources: result.product?.sources ?? [],
+        name: result.product?.name ?? null,
+        quantityText: result.product?.quantityText ?? null,
+        complete: result.complete,
+        sources: [...(result.product?.sources ?? []), ...(result.suggestion?.sources ?? [])],
         scannedAt: new Date().toISOString(),
       };
       db.prepare('INSERT OR REPLACE INTO documents (collection, key, data, updated_at) VALUES (?, ?, ?, ?)').run(

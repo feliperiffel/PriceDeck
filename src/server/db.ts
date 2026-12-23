@@ -2,11 +2,13 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fold } from '../shared/text.ts';
 import initial from './migrations/001-initial.sql';
 import seed from './migrations/002-seed-sources.sql';
+import stableLatest from './migrations/003-stable-latest.sql';
 
 /** Append only: a migration that was released must never change. */
-const MIGRATIONS = [initial, seed];
+const MIGRATIONS = [initial, seed, stableLatest];
 
 export type Db = DatabaseSync;
 
@@ -19,6 +21,7 @@ export function openDb(path: string): Db {
     db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     if (isFile) db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
     db.function('new_id', () => randomUUID());
+    db.function('fold', { deterministic: true }, (text) => (typeof text === 'string' ? fold(text) : null));
     migrate(db, existed ? path : null);
     return db;
   } catch (error) {

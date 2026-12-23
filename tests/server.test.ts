@@ -32,20 +32,20 @@ describe('lookup', () => {
   it('stops at the first source with name and quantity, then uses the cache', async () => {
     const { lookup, calls } = setup({ off: offFound({ product_name: 'Coca-Cola', quantity: '330 ml' }) });
     const first = await lookup.lookup(COKE);
-    expect(first).toMatchObject({ complete: true, needsConfirmation: false, product: { sources: ['open-facts'] } });
+    expect(first).toMatchObject({ complete: true, suggestion: null, product: { sources: ['open-facts'] } });
     expect((await lookup.lookup(COKE)).steps[0]?.cached).toBe(true);
     expect(calls).toEqual(['off']);
   });
 
-  it('marks data from a doubtful source as needing confirmation', async () => {
+  it('keeps data from a doubtful source apart as a suggestion', async () => {
     const { lookup } = setup({ upc: upcFound({ title: 'Coke', size: '330 ml' }) });
-    expect(await lookup.lookup(COKE)).toMatchObject({ needsConfirmation: true, product: { name: 'Coke' } });
+    expect(await lookup.lookup(COKE)).toMatchObject({ product: null, complete: false, suggestion: { name: 'Coke' } });
   });
 
   it('never mixes doubtful data into trusted data', async () => {
     const { lookup } = setup({ off: offFound({ product_name: 'Coca-Cola' }), upc: upcFound({ title: 'DVD', size: '1 kg' }) });
     const result = await lookup.lookup(COKE);
-    expect(result).toMatchObject({ complete: false, needsConfirmation: false, product: { name: 'Coca-Cola' } });
+    expect(result).toMatchObject({ complete: false, product: { name: 'Coca-Cola' }, suggestion: { name: 'DVD', quantity: { packageQty: 1000 } } });
     expect(result.product?.quantity).toBeUndefined();
   });
 

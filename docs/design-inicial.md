@@ -363,7 +363,7 @@ CREATE VIEW product_ratings AS
 WITH latest AS (
   SELECT product_id, rating,
          row_number() OVER (PARTITION BY product_id, user_id
-                            ORDER BY recorded_at DESC, id DESC) AS rn
+                            ORDER BY recorded_at DESC, rowid DESC) AS rn
   FROM product_feedback
 )
 SELECT product_id, round(avg(rating), 2) AS avg_rating, count(*) AS rating_count
@@ -375,7 +375,7 @@ CREATE VIEW current_prices AS
 WITH latest AS (
   SELECT p.*,
          row_number() OVER (PARTITION BY product_id, source_id
-                            ORDER BY observed_at DESC, id DESC) AS rn
+                            ORDER BY observed_at DESC, p.rowid DESC) AS rn
   FROM price_observations p
   WHERE voided_at IS NULL
 ), priced AS (
@@ -430,7 +430,7 @@ LEFT JOIN product_ratings r ON r.product_id = c.product_id;
 
 ## 6. Em aberto
 
-1. **Câmera** dentro do app do HA, no Android e no iPhone. Alternativas: foto do código e digitação.
+1. **Câmera ao vivo no iPhone** pelo endereço HTTPS. No Android ela já funciona dentro do app do HA. Em HTTP, o app usa a foto.
 2. **Cobertura real** das fontes, a medir com 20 a 30 produtos da casa.
 3. **Quantidade no Lidl:** não apareceu nos dados estruturados das páginas lidas.
 4. **Termos de uso** de cada loja, antes de escrever o conector.

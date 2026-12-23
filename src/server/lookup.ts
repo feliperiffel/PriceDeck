@@ -45,10 +45,8 @@ export class LookupService {
       }
     }
 
-    // Doubtful data is only offered when no trusted source knows the product.
-    const needsConfirmation = !trusted.name && suggestion !== null;
-    const product = needsConfirmation ? suggestion : trusted.sources.length ? trusted : null;
-    return { barcode, product, needsConfirmation, complete: !!product && isComplete(product), steps };
+    const product = trusted.sources.length ? trusted : null;
+    return { barcode, product, suggestion, complete: isComplete(trusted), steps };
   }
 
   private sources(): SourceRow[] {
@@ -117,7 +115,7 @@ function merge(target: LookupProduct, from: SourceProduct, slug: string): Lookup
   target.brand ??= from.brand;
   target.imageUrl ??= from.imageUrl;
   if (!target.quantity) {
-    const quantity = parseQuantity(from.quantityText);
+    const quantity = parseQuantity(from.quantityText) ?? parseQuantity(from.name);
     if (quantity) {
       target.quantity = quantity;
       target.quantityText = from.quantityText;

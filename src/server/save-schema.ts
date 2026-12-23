@@ -1,0 +1,56 @@
+const uuid = { type: 'string', pattern: '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' };
+const label = { type: 'string', maxLength: 200, pattern: '\\S' };
+const cents = { type: 'integer', minimum: 0, maximum: 100_000_000 };
+
+/** Shape of SaveRequest. Unknown fields are removed by Fastify. */
+export const saveSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['opId', 'productId', 'observedAt', 'product', 'groupName'],
+  properties: {
+    opId: uuid,
+    productId: uuid,
+    observedAt: { type: 'string', maxLength: 40 },
+    groupName: label,
+    product: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name', 'brand', 'imageUrl', 'baseUnit', 'packageQty', 'packCount', 'soldByWeight', 'tags', 'barcode', 'editedFields'],
+      properties: {
+        name: label,
+        brand: { type: 'string', nullable: true, maxLength: 200 },
+        imageUrl: { type: 'string', nullable: true, maxLength: 1000, pattern: '^https://' },
+        baseUnit: { type: 'string', enum: ['g', 'ml', 'un'] },
+        packageQty: { type: 'number', exclusiveMinimum: 0, maximum: 1_000_000 },
+        packCount: { type: 'integer', minimum: 1, maximum: 1000 },
+        soldByWeight: { type: 'boolean' },
+        tags: { type: 'array', maxItems: 40, items: { type: 'string', maxLength: 100 } },
+        barcode: { type: 'string', nullable: true, maxLength: 32 },
+        editedFields: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 40 } },
+      },
+    },
+    price: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['storeId', 'regular', 'requiresLoyalty', 'deposit'],
+      properties: {
+        storeId: { type: 'string', maxLength: 40 },
+        regular: { ...cents, minimum: 1 },
+        promo: cents,
+        promoLabel: { type: 'string', maxLength: 200 },
+        promoEndsAt: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+        requiresLoyalty: { type: 'boolean' },
+        deposit: cents,
+      },
+    },
+    feedback: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['rating'],
+      properties: {
+        rating: { type: 'number', minimum: 0, maximum: 5 },
+        note: { type: 'string', maxLength: 1000 },
+      },
+    },
+  },
+};

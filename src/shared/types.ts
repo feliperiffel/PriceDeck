@@ -1,4 +1,4 @@
-import type { Quantity } from './quantity.ts';
+import type { BaseUnit, Quantity } from './quantity.ts';
 
 export interface SourceProduct {
   externalId: string;
@@ -40,8 +40,8 @@ export interface LookupProduct {
 export interface LookupResult {
   barcode: string;
   product: LookupProduct | null;
-  /** True when the data came from a source that must be confirmed by a person. */
-  needsConfirmation: boolean;
+  /** Doubtful data from a source that needs confirmation. Never used unless a person accepts it. */
+  suggestion: LookupProduct | null;
   /** Name and quantity are both known, so nothing has to be typed. */
   complete: boolean;
   steps: LookupStep[];
@@ -65,3 +65,86 @@ export interface DiagnosticEntry {
   sources: string[];
   scannedAt: string;
 }
+
+export interface Store {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  baseUnit: BaseUnit | null;
+  productCount: number;
+  tags: string[];
+}
+
+export interface PriceView {
+  productId: string;
+  productName: string;
+  storeId: string;
+  storeName: string;
+  currency: string;
+  /** In cents, already considering an active promotion. */
+  price: number;
+  /** In cents per g, ml or unit. */
+  ppsu: number;
+  baseUnit: BaseUnit;
+  needsLoyalty: boolean;
+  observedAt: string;
+}
+
+export interface ProductFields {
+  name: string;
+  brand: string | null;
+  imageUrl: string | null;
+  baseUnit: BaseUnit;
+  packageQty: number;
+  packCount: number;
+  soldByWeight: boolean;
+  tags: string[];
+}
+
+export interface ProductDetail extends ProductFields {
+  id: string;
+  barcodes: string[];
+  group: { id: string; name: string } | null;
+  avgRating: number | null;
+  ratingCount: number;
+  myFeedback: { rating: number; note: string | null } | null;
+}
+
+export interface ScanResult {
+  barcode: string;
+  /** Already registered: no source is asked. */
+  existing: ProductDetail | null;
+  lookup: LookupResult | null;
+}
+
+export interface SaveRequest {
+  /** Sent again unchanged on a retry, so nothing is saved twice. */
+  opId: string;
+  productId: string;
+  observedAt: string;
+  product: ProductFields & { barcode: string | null; editedFields: string[] };
+  groupName: string;
+  price?: {
+    storeId: string;
+    regular: number;
+    promo?: number;
+    promoLabel?: string;
+    promoEndsAt?: string;
+    requiresLoyalty: boolean;
+    deposit: number;
+  };
+  feedback?: { rating: number; note?: string };
+}
+
+export interface SaveResult {
+  product: ProductDetail;
+  /** Current prices in the product's group, best first. */
+  groupPrices: PriceView[];
+}
+
+export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'INVALID';

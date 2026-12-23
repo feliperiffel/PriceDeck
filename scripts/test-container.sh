@@ -23,8 +23,12 @@ check "ingress address is accepted" "$(as 172.30.32.2 "fetch('$URL/api/me').then
 check "other containers are refused" "$(as 172.30.33.20 "fetch('$URL/').then(r=>console.log(r.status))")" 403
 check "page is served" "$(as 172.30.32.2 "fetch('$URL/').then(r=>r.text()).then(t=>console.log(t.includes('id=\"root\"')))")" true
 check "lookup answers (found: $FOUND)" "$(as 172.30.32.2 "fetch('$URL/api/diagnostics',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({barcode:'5449000000996',method:'typed'})}).then(r=>r.json()).then(j=>console.log(j.complete))")" $FOUND
+STORE="$(as 172.30.32.2 "fetch('$URL/api/stores').then(r=>r.json()).then(j=>console.log(j[0].id))")"
+SAVE="{opId:crypto.randomUUID(),productId:crypto.randomUUID(),observedAt:new Date().toISOString(),groupName:'Test',product:{name:'Test',brand:null,imageUrl:null,baseUnit:'g',packageQty:500,packCount:1,soldByWeight:false,tags:[],barcode:null,editedFields:[]},price:{storeId:'$STORE',regular:100,requiresLoyalty:false,deposit:0}}"
+check "product and price are saved" "$(as 172.30.32.2 "fetch('$URL/api/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify($SAVE)}).then(r=>r.json()).then(j=>console.log(j.groupPrices?.[0]?.ppsu))")" 0.2
 docker stop -t 10 $APP >/dev/null
 check "stops cleanly" "$(docker inspect -f '{{.State.ExitCode}}' $APP)" 0
 docker rm $APP >/dev/null; start; wait_up
 check "data survives an update" "$(as 172.30.32.2 "fetch('$URL/api/diagnostics').then(r=>r.json()).then(j=>console.log(j.length))")" 1
+check "product survives an update" "$(as 172.30.32.2 "fetch('$URL/api/products?q=test').then(r=>r.json()).then(j=>console.log(j.length))")" 1
 echo "memory: $(docker stats --no-stream --format '{{.MemUsage}}' $APP) | image: $(docker image inspect -f '{{.Size}}' $IMG | awk '{printf "%.0f MB", $1/1e6}')"

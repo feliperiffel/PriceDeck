@@ -1,0 +1,175 @@
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/server/app.ts';
+import { openDb } from '../src/server/db.ts';
+import { LookupService } from '../src/server/lookup.ts';
+import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
+import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
+import type { Group, SaveRequest, SaveResult, Store } from '../src/shared/types.ts';
+
+const COKE = '5449000000996';
+
+async function setup() {
+  const db = openDb(':memory:');
+  const app = buildApp({ db, lookup: new LookupService(db, []), allowAnyClient: true });
+  const stores = (await app.inject('/api/stores')).json() as Store[];
+  const store = (name: string) => stores.find((entry) => entry.name === name)!.id;
+  const request = (
+    name: string,
+    over: { product?: Partial<SaveRequest['product']>; [key: string]: unknown } = {},
+  ): SaveRequest => {
+    const { product, ...rest } = over;
+    return {
+      opId: randomUUID(), productId: randomUUID(), observedAt: new Date().toISOString(), groupName: 'Suco de laranja', ...rest,
+      product: { name, brand: null, imageUrl: null, baseUnit: 'ml', packageQty: 1000, packCount: 1, soldByWeight: false, tags: [], barcode: null, editedFields: [], ...product },
+    } as SaveRequest;
+  };
+  const price = (storeName: string, regular: number, extra = {}) => ({ storeId: store(storeName), regular, requiresLoyalty: false, deposit: 0, ...extra });
+  const post = (payload: SaveRequest, user = 'felipe') =>
+    app.inject({ method: 'POST', url: '/api/save', payload, headers: { 'x-remote-user-id': user } });
+  const save = async (payload: SaveRequest, user?: string) => {
+    const response = await post(payload, user);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json() as SaveResult;
+  };
+  const count = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+  return { db, app, request, price, post, save, count };
+}
+
+describe('saving', () => {
+  it('compares the three juices per litre', async () => {
+    const { request, price, save } = await setup();
+    await save(request('Suquisso', { price: price('Lidl', 115) }));
+    await save(request('Suquimi', { product: { packageQty: 2000 }, price: price('Aldi', 190) }));
+    const { groupPrices } = await save(request('Tescosuco', { price: price('Tesco', 129) }));
+    expect(groupPrices.map((entry) => [entry.productName, entry.storeName, entry.ppsu])).toEqual([
+      ['Suquimi', 'Aldi', 0.095], ['Suquisso', 'Lidl', 0.115], ['Tescosuco', 'Tesco', 0.129],
+    ]);
+  });
+
+  it('saves only once when the phone retries', async () => {
+    const { request, price, save, count } = await setup();
+    const payload = request('Juice', { price: price('Lidl', 115), feedback: { rating: 4.25, note: 'ok' } });
+    await save(payload);
+    expect((await save(payload)).product.myFeedback).toEqual({ rating: 4.25, note: 'ok' });
+    expect([count('products'), count('price_observations'), count('product_feedback')]).toEqual([1, 1, 1]);
+  });
+
+  it('finds a registered barcode without asking any source', async () => {
+    const { app, request, save } = await setup();
+    await save(request('Coke', { product: { barcode: COKE } }));
+    expect((await app.inject(`/api/scan/${COKE}`)).json()).toMatchObject({ existing: { name: 'Coke' }, lookup: null });
+  });
+
+  it('reports a barcode that belongs to another product and saves nothing', async () => {
+    const { request, post, save, count } = await setup();
+    await save(request('Coke', { product: { barcode: COKE } }));
+    const response = await post(request('Pepsi', { product: { barcode: COKE } }));
+    expect([response.statusCode, response.json().error]).toEqual([409, 'BARCODE_IN_USE']);
+    expect([count('products'), count('data_conflicts')]).toEqual([1, 1]);
+  });
+
+  it('keeps groups with a single unit', async () => {
+    const { request, post, save, count } = await setup();
+    await save(request('Juice'));
+    const response = await post(request('Cheese', { product: { baseUnit: 'g' }, groupName: 'SUCO de Laranja' }));
+    expect(response.json().error).toBe('UNIT_MISMATCH');
+    expect(count('products')).toBe(1);
+  });
+
+  it('lets the only product of a group change its unit and its group', async () => {
+    const { request, save, count } = await setup();
+    const first = request('Capsules', { groupName: 'Coffee' });
+    await save(first);
+    const changed = { ...first, opId: randomUUID(), product: { ...first.product, baseUnit: 'un' as const, packageQty: 10 } };
+    expect((await save(changed)).product).toMatchObject({ baseUnit: 'un', group: { name: 'Coffee' } });
+    await save({ ...changed, opId: randomUUID(), groupName: 'Coffee capsules' });
+    expect(count('product_groups')).toBe(1);
+  });
+
+  it('keeps old prices comparable when the package shrinks', async () => {
+    const { db, request, price, save } = await setup();
+    const first = request('Juice', { price: price('Lidl', 100) });
+    await save(first);
+    await save({ ...first, opId: randomUUID(), price: undefined, product: { ...first.product, packageQty: 900 } });
+    expect(db.prepare('SELECT base_qty FROM price_observations').get()).toMatchObject({ base_qty: 1000 });
+  });
+
+  it('applies promotions and rejects one above the regular price', async () => {
+    const { request, price, save, post } = await setup();
+    const { groupPrices } = await save(request('Juice', { price: price('Tesco', 200, { promo: 150, requiresLoyalty: true }) }));
+    expect(groupPrices[0]).toMatchObject({ price: 150, needsLoyalty: true });
+    expect((await post(request('Other', { price: price('Tesco', 100, { promo: 150 }) }))).statusCode).toBe(400);
+  });
+
+  it('averages the latest rating of each person', async () => {
+    const { request, save } = await setup();
+    const first = request('Juice', { feedback: { rating: 2 } });
+    await save(first);
+    await save({ ...first, opId: randomUUID(), feedback: { rating: 4 } });
+    const { product } = await save({ ...first, opId: randomUUID(), feedback: { rating: 5 } }, 'other');
+    expect(product).toMatchObject({ avgRating: 4.5, ratingCount: 2, myFeedback: { rating: 5 } });
+  });
+
+  it.each([
+    ['rating above 5', { feedback: { rating: 5.5 } }],
+    ['rating with three decimals', { feedback: { rating: 4.123 } }],
+    ['empty group', { groupName: ' ' }],
+    ['image that is not https', { product: { imageUrl: 'javascript:alert(1)' } }],
+    ['no quantity', { product: { packageQty: 0 } }],
+  ])('rejects %s', async (_name, over) => {
+    const { request, post, count } = await setup();
+    expect((await post(request('Juice', over))).statusCode).toBe(400);
+    expect(count('products')).toBe(0);
+  });
+
+  it('accepts every rating with two decimals', async () => {
+    const { request, save } = await setup();
+    const base = request('Juice');
+    for (let cents = 0; cents <= 500; cents += 1) await save({ ...base, opId: randomUUID(), feedback: { rating: cents / 100 } });
+  });
+
+  it('never places a price in the future', async () => {
+    const { request, price, save } = await setup();
+    const { groupPrices } = await save(request('Juice', { observedAt: '2999-01-01T00:00:00Z', price: price('Lidl', 100) }));
+    expect(Date.parse(groupPrices[0]!.observedAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('searches without accents in name, group and tags', async () => {
+    const { app, request, save } = await setup();
+    await save(request('Pão Francês', { product: { tags: ['Padaria'] }, groupName: 'Pães' }));
+    for (const q of ['pao', 'PADARIA', 'frances paes']) {
+      expect((await app.inject({ url: '/api/products', query: { q } })).json(), q).toHaveLength(1);
+    }
+    expect((await app.inject('/api/products?q=%25')).json()).toHaveLength(0);
+  });
+});
+
+describe('group suggestions', () => {
+  const group = (name: string, tags: string[], baseUnit: Group['baseUnit'] = 'ml'): Group => ({ id: name, name, tags, baseUnit, productCount: 1 });
+  const groups = [group('Orange juice', ['beverages', 'juices', 'orange juices']), group('Colas', ['beverages', 'colas']), group('Cheese', ['cheeses'], 'g')];
+  const names = (name: string, tags: string[], baseUnit: Group['baseUnit'] = 'ml') =>
+    suggestGroups(groups, { name, tags, baseUnit }).map((entry) => entry.name);
+
+  it('matches specific tags or the group name, not general tags', () => {
+    expect(names('Solevita', ['beverages', 'orange juices'])).toEqual(['Orange juice']);
+    expect(names('Tesco Orange Juice 1L', [])).toEqual(['Orange juice']);
+    expect(names('Water', ['beverages', 'waters', 'still waters'])).toEqual([]);
+    expect(names('Cheese', ['cheeses'], 'un')).toEqual([]);
+  });
+
+  it('names a new group after the most specific tag', () => {
+    expect(newGroupName({ name: 'X', tags: ['beverages', 'orange juices'], baseUnit: 'ml' })).toBe('Orange juices');
+  });
+});
+
+describe('prices', () => {
+  it.each([['1.15', 115], ['1,15', 115], ['€2', 200], ['2.5', 250], ['0.05', 5]])('reads %s', (text, cents) => expect(parseMoney(text)).toBe(cents));
+  it.each(['', 'abc', '1.155', '-1', '1.2.3'])('rejects %s', (text) => expect(parseMoney(text)).toBeNull());
+  it('shows prices per large unit', () => {
+    expect(formatPpsu(0.115, 'ml', 'EUR', 'en')).toBe('€1.15/L');
+    expect(formatPpsu(3, 'un', 'EUR', 'en')).toBe('€0.03/un');
+    expect(formatQuantity(1500, 1, 'ml', 'en')).toBe('1.5 L');
+    expect(formatQuantity(330, 6, 'ml', 'en')).toBe('6 × 330 ml');
+  });
+});

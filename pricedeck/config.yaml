@@ -1,5 +1,5 @@
 name: PriceDeck
-version: "0.1.1"
+version: "0.2.0"
 slug: pricedeck
 description: Compare grocery prices per unit and keep a shared shopping list
 url: https://github.com/feliperiffel/PriceDeck

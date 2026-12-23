@@ -1,0 +1,279 @@
+import { randomUUID } from 'node:crypto';
+import { fold } from '../shared/text.ts';
+import type { BaseUnit } from '../shared/quantity.ts';
+import type { Group, PriceView, ProductDetail, SaveError, SaveRequest, SaveResult, Store } from '../shared/types.ts';
+import type { Db } from './db.ts';
+
+export class CatalogError extends Error {
+  readonly code: SaveError;
+  constructor(code: SaveError, message: string = code) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+export class CatalogService {
+  private readonly db: Db;
+
+  constructor(db: Db) {
+    this.db = db;
+  }
+
+  stores(): Store[] {
+    return this.db
+      .prepare('SELECT id, name, currency FROM sources WHERE is_store = 1 AND is_active = 1 ORDER BY name')
+      .all() as unknown as Store[];
+  }
+
+  groups(): Group[] {
+    const rows = this.db
+      .prepare(
+        `SELECT g.id, g.name, g.base_unit AS baseUnit,
+                count(DISTINCT m.product_id) AS productCount,
+                json_group_array(DISTINCT t.name) FILTER (WHERE t.name IS NOT NULL) AS tags
+         FROM product_groups g
+         LEFT JOIN product_group_members m ON m.group_id = g.id
+         LEFT JOIN product_tags pt ON pt.product_id = m.product_id
+         LEFT JOIN tags t ON t.id = pt.tag_id
+         GROUP BY g.id
+         ORDER BY g.name`,
+      )
+      .all() as unknown as (Omit<Group, 'tags'> & { tags: string })[];
+    return rows.map((row) => ({ ...row, tags: JSON.parse(row.tags) as string[] }));
+  }
+
+  findByBarcode(barcode: string, userId: string): ProductDetail | null {
+    const row = this.db
+      .prepare("SELECT product_id FROM product_identifiers WHERE type = 'BARCODE' AND value = ?")
+      .get(barcode) as { product_id: string } | undefined;
+    return row ? this.product(row.product_id, userId) : null;
+  }
+
+  /** Every word must appear in the name, brand, group or tags. */
+  search(query: string, userId: string, limit = 20): ProductDetail[] {
+    const words = fold(query).split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!words.length) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT p.id FROM products p
+         LEFT JOIN product_group_members m ON m.product_id = p.id
+         LEFT JOIN product_groups g ON g.id = m.group_id
+         LEFT JOIN product_tags pt ON pt.product_id = p.id
+         LEFT JOIN tags t ON t.id = pt.tag_id
+         WHERE p.archived_at IS NULL
+         GROUP BY p.id
+         HAVING ${words
+           .map(() => "instr(fold(concat_ws(' ', p.name, p.brand, g.name, group_concat(t.name, ' '))), ?) > 0")
+           .join(' AND ')}
+         ORDER BY p.name LIMIT ?`,
+      )
+      .all(...words, limit) as { id: string }[];
+    return rows.map((row) => this.product(row.id, userId)!);
+  }
+
+  product(id: string, userId: string): ProductDetail | null {
+    const row = this.db
+      .prepare(
+        `SELECT p.*, g.id AS group_id, g.name AS group_name, r.avg_rating, r.rating_count
+         FROM products p
+         LEFT JOIN product_group_members m ON m.product_id = p.id
+         LEFT JOIN product_groups g ON g.id = m.group_id
+         LEFT JOIN product_ratings r ON r.product_id = p.id
+         WHERE p.id = ?`,
+      )
+      .get(id) as Record<string, string | number | null> | undefined;
+    if (!row) return null;
+    const names = (sql: string) => (this.db.prepare(sql).all(id) as { v: string }[]).map((entry) => entry.v);
+    const feedback = this.db
+      .prepare('SELECT rating, note FROM product_feedback WHERE product_id = ? AND user_id = ? ORDER BY recorded_at DESC, rowid DESC')
+      .get(id, userId) as { rating: number; note: string | null } | undefined;
+    return {
+      id,
+      name: row['name'] as string,
+      brand: row['brand'] as string | null,
+      imageUrl: row['image_url'] as string | null,
+      baseUnit: row['base_unit'] as BaseUnit,
+      packageQty: row['package_qty'] as number,
+      packCount: row['pack_count'] as number,
+      soldByWeight: row['sold_by_weight'] === 1,
+      tags: names('SELECT t.name AS v FROM product_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.product_id = ? ORDER BY pt.rowid'),
+      barcodes: names("SELECT value AS v FROM product_identifiers WHERE product_id = ? AND type = 'BARCODE' ORDER BY value"),
+      group: row['group_id'] ? { id: row['group_id'] as string, name: row['group_name'] as string } : null,
+      avgRating: row['avg_rating'] as number | null,
+      ratingCount: (row['rating_count'] as number | null) ?? 0,
+      myFeedback: feedback ? { rating: feedback.rating, note: feedback.note } : null,
+    };
+  }
+
+  groupPrices(groupId: string): PriceView[] {
+    const rows = this.db
+      .prepare(
+        `SELECT gp.product_id AS productId, p.name AS productName, gp.source_id AS storeId, s.name AS storeName,
+                gp.currency, gp.price, gp.ppsu, p.base_unit AS baseUnit, gp.needs_loyalty AS needsLoyalty,
+                gp.observed_at AS observedAt
+         FROM group_prices gp
+         JOIN products p ON p.id = gp.product_id
+         JOIN sources s ON s.id = gp.source_id
+         WHERE gp.group_id = ?
+         ORDER BY gp.currency, gp.rank_in_group`,
+      )
+      .all(groupId) as unknown as (Omit<PriceView, 'needsLoyalty'> & { needsLoyalty: number })[];
+    return rows.map((row) => ({ ...row, needsLoyalty: row.needsLoyalty === 1 }));
+  }
+
+  /** Saves the product and, when given, its price and feedback. All or nothing. */
+  save(request: SaveRequest, userId: string): SaveResult {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const now = new Date().toISOString();
+      const isNew = this.db
+        .prepare('INSERT INTO processed_ops (op_id, processed_at) VALUES (?, ?) ON CONFLICT DO NOTHING')
+        .run(request.opId, now).changes;
+      if (isNew) this.apply(request, userId, now);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      if (error instanceof CatalogError && error.code === 'BARCODE_IN_USE') this.logConflict(request);
+      throw error;
+    }
+    const product = this.product(request.productId, userId);
+    if (!product) throw new CatalogError('INVALID', 'Unknown product');
+    return { product, groupPrices: product.group ? this.groupPrices(product.group.id) : [] };
+  }
+
+  private apply(request: SaveRequest, userId: string, now: string): void {
+    const { productId, product } = request;
+    // A phone may send this later, but its clock must not place prices in the future.
+    const sent = Date.parse(request.observedAt);
+    if (Number.isNaN(sent)) throw new CatalogError('INVALID', 'Invalid date');
+    const observedAt = sent > Date.now() + MAX_CLOCK_SKEW_MS ? now : new Date(sent).toISOString();
+
+    const previousGroup = this.db.prepare('SELECT group_id FROM product_group_members WHERE product_id = ?').get(productId) as
+      | { group_id: string }
+      | undefined;
+    // The membership holds the unit, so it leaves before the product can change.
+    this.db.prepare('DELETE FROM product_group_members WHERE product_id = ?').run(productId);
+
+    this.writeProduct(productId, product, now);
+    if (product.barcode) this.addBarcode(productId, product.barcode);
+    this.writeTags(productId, product.tags);
+    const groupId = this.joinGroup(productId, request.groupName, product.baseUnit, now);
+    if (previousGroup && previousGroup.group_id !== groupId) this.dropGroupIfUnused(previousGroup.group_id);
+
+    if (request.price) this.addPrice(request, userId, observedAt);
+    if (request.feedback) {
+      const rating = Math.round(request.feedback.rating * 100) / 100;
+      if (Math.abs(rating - request.feedback.rating) > 1e-9) throw new CatalogError('INVALID', 'Rating has more than two decimals');
+      this.db
+        .prepare('INSERT INTO product_feedback (id, product_id, user_id, rating, note, recorded_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), productId, userId, rating, request.feedback.note?.trim() || null, observedAt);
+    }
+  }
+
+  private writeProduct(id: string, product: SaveRequest['product'], now: string): void {
+    const locked = this.db.prepare('SELECT locked_fields AS v FROM products WHERE id = ?').get(id) as { v: string } | undefined;
+    const lockedFields = JSON.stringify([...new Set([...(locked ? (JSON.parse(locked.v) as string[]) : []), ...product.editedFields])]);
+    this.db
+      .prepare(
+        `INSERT INTO products (id, name, brand, image_url, base_unit, package_qty, pack_count, sold_by_weight,
+                               locked_fields, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET
+           name = excluded.name, brand = excluded.brand, image_url = excluded.image_url,
+           base_unit = excluded.base_unit, package_qty = excluded.package_qty, pack_count = excluded.pack_count,
+           sold_by_weight = excluded.sold_by_weight, locked_fields = excluded.locked_fields,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        id, product.name.trim(), product.brand?.trim() || null, product.imageUrl, product.baseUnit, product.packageQty,
+        product.packCount, product.soldByWeight ? 1 : 0, lockedFields, now, now,
+      );
+  }
+
+  private addBarcode(productId: string, barcode: string): void {
+    const owner = this.db
+      .prepare("SELECT product_id FROM product_identifiers WHERE type = 'BARCODE' AND value = ?")
+      .get(barcode) as { product_id: string } | undefined;
+    if (owner?.product_id === productId) return;
+    if (owner) throw new CatalogError('BARCODE_IN_USE');
+    this.db
+      .prepare("INSERT INTO product_identifiers (id, product_id, type, value) VALUES (?, ?, 'BARCODE', ?)")
+      .run(randomUUID(), productId, barcode);
+  }
+
+  private writeTags(productId: string, tags: string[]): void {
+    this.db.prepare('DELETE FROM product_tags WHERE product_id = ?').run(productId);
+    for (const name of new Set(tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean))) {
+      this.db.prepare('INSERT INTO tags (id, name) VALUES (?, ?) ON CONFLICT DO NOTHING').run(randomUUID(), name);
+      this.db
+        .prepare('INSERT INTO product_tags (product_id, tag_id) SELECT ?, id FROM tags WHERE name = ? ON CONFLICT DO NOTHING')
+        .run(productId, name);
+    }
+  }
+
+  private joinGroup(productId: string, name: string, unit: BaseUnit, now: string): string {
+    const existing = this.db
+      .prepare(
+        `SELECT g.id, g.base_unit AS unit, (SELECT count(*) FROM product_group_members m WHERE m.group_id = g.id) AS members
+         FROM product_groups g WHERE fold(g.name) = ?`,
+      )
+      .get(fold(name)) as { id: string; unit: BaseUnit | null; members: number } | undefined;
+    const id = existing?.id ?? randomUUID();
+    if (!existing) {
+      this.db
+        .prepare('INSERT INTO product_groups (id, name, base_unit, created_at) VALUES (?, ?, ?, ?)')
+        .run(id, name.trim(), unit, now);
+    } else if (existing.unit !== unit) {
+      if (existing.members > 0) throw new CatalogError('UNIT_MISMATCH');
+      this.db.prepare('UPDATE product_groups SET base_unit = ? WHERE id = ?').run(unit, id);
+    }
+    this.db
+      .prepare('INSERT INTO product_group_members (product_id, group_id, base_unit) VALUES (?, ?, ?)')
+      .run(productId, id, unit);
+    return id;
+  }
+
+  private dropGroupIfUnused(groupId: string): void {
+    this.db
+      .prepare(
+        `DELETE FROM product_groups WHERE id = ?1
+           AND NOT EXISTS (SELECT 1 FROM product_group_members WHERE group_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM list_items WHERE group_id = ?1)`,
+      )
+      .run(groupId);
+  }
+
+  private addPrice(request: SaveRequest, userId: string, observedAt: string): void {
+    const price = request.price!;
+    const store = this.db
+      .prepare('SELECT currency FROM sources WHERE id = ? AND is_store = 1')
+      .get(price.storeId) as { currency: string } | undefined;
+    if (!store) throw new CatalogError('INVALID', 'Unknown store');
+    if (price.promo !== undefined && price.promo > price.regular) throw new CatalogError('INVALID', 'Promotion above regular price');
+    const hasPromo = price.promo !== undefined;
+    this.db
+      .prepare(
+        `INSERT INTO price_observations (id, product_id, source_id, created_by, currency, price_regular, price_promo,
+           promo_label, promo_ends_at, requires_loyalty, deposit, base_qty, capture_method, observed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?)`,
+      )
+      .run(
+        randomUUID(), request.productId, price.storeId, userId, store.currency, price.regular, price.promo ?? null,
+        price.promoLabel?.trim() || null, hasPromo ? (price.promoEndsAt ?? null) : null, hasPromo && price.requiresLoyalty ? 1 : 0,
+        price.deposit, request.product.packageQty * request.product.packCount, observedAt,
+      );
+  }
+
+  private logConflict(request: SaveRequest): void {
+    this.db
+      .prepare('INSERT INTO data_conflicts (id, kind, details, created_at) VALUES (?, ?, ?, ?)')
+      .run(
+        randomUUID(),
+        'BARCODE_IN_USE',
+        JSON.stringify({ barcode: request.product.barcode, name: request.product.name }),
+        new Date().toISOString(),
+      );
+  }
+}
