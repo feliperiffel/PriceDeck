@@ -3,7 +3,7 @@ import { normalizeBarcode } from '../shared/barcode.ts';
 import type { CaptureMethod, DiagnosticEntry, LookupResult, Me } from '../shared/types.ts';
 import { api } from './api.ts';
 import { t } from './i18n.ts';
-import { loadReader, readImage, scanLive } from './scanner.ts';
+import { loadReader, readImage, startLiveScan, type LiveScan, type ScanStats } from './scanner.ts';
 import tag from './tag.png';
 
 const hasCamera = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
@@ -16,6 +16,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [stats, setStats] = useState<ScanStats | null>(null);
+  const [scans, setScans] = useState<ScanStats[]>([]);
+  const [torch, setTorch] = useState<{ set: NonNullable<LiveScan['setTorch']>; on: boolean } | null>(null);
   const [report, setReport] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -51,9 +54,16 @@ export function App() {
     setError(null);
     setResult(null);
     setCameraError(null);
+    setStats(null);
+    setTorch(null);
     let barcode: string | null = null;
     try {
-      barcode = await scanLive(video.current!, controller.signal);
+      const scan = await startLiveScan(video.current!, controller.signal, setStats);
+      if (scan) {
+        if (scan.setTorch) setTorch({ set: scan.setTorch, on: false });
+        barcode = await scan.result;
+        setScans((all) => [...all, scan.stats].slice(-10));
+      }
     } catch (cause) {
       const message = `${t.cameraFailed}: ${describe(cause)}`;
       setCameraError(message);
@@ -86,7 +96,7 @@ export function App() {
   }
 
   async function copyReport() {
-    const text = buildReport(entries, me, cameraError);
+    const text = buildReport(entries, me, cameraError, scans);
     setReport(text);
     try {
       await navigator.clipboard.writeText(text);
@@ -137,8 +147,11 @@ export function App() {
 
         <Card title={t.scan}>
           <div className="viewfinder" hidden={!scanning}>
-            <video ref={video} muted playsInline />
+            <div className="frame">
+              <video ref={video} muted playsInline />
+            </div>
             <p>{t.aim}</p>
+            {stats && <p className="mono">{describeScan(stats)}</p>}
           </div>
           <div className="actions">
             {scanning ? (
@@ -146,7 +159,18 @@ export function App() {
             ) : (
               <button className="primary" disabled={!hasCamera} onClick={startCamera}>{t.live}</button>
             )}
-            <label className="button">
+            {scanning && torch && (
+              <button
+                aria-pressed={torch.on}
+                onClick={() => {
+                  void torch.set(!torch.on);
+                  setTorch({ ...torch, on: !torch.on });
+                }}
+              >
+                {t.light}
+              </button>
+            )}
+            <label className="button" hidden={scanning}>
               {t.photo}
               <input
                 type="file"
@@ -255,7 +279,21 @@ function describe(cause: unknown): string {
   return cause instanceof Error ? `${cause.name} ${cause.message}`.trim() : String(cause);
 }
 
-function buildReport(entries: DiagnosticEntry[], me: Me | null, cameraError: string | null): string {
+function describeScan(scan: ScanStats): string {
+  return [
+    scan.size,
+    `zoom ${scan.zoom ?? '-'}`,
+    `focus ${scan.focus}`,
+    `native ${scan.native ? 'yes' : 'no'}`,
+    `${scan.frames} frames`,
+    `${scan.stills} photos`,
+    `${(scan.ms / 1000).toFixed(1)}s`,
+    scan.readBy ? `read by ${scan.readBy}` : 'not read',
+    scan.camera,
+  ].join(' · ');
+}
+
+function buildReport(entries: DiagnosticEntry[], me: Me | null, cameraError: string | null, scans: ScanStats[]): string {
   const lines = entries.map((entry) =>
     [entry.barcode, entry.method, entry.complete ? 'OK' : 'INCOMPLETE', entry.sources.join('+') || '-', entry.name ?? '-', entry.quantityText ?? '-'].join(' | '),
   );
@@ -264,6 +302,7 @@ function buildReport(entries: DiagnosticEntry[], me: Me | null, cameraError: str
     `Browser: ${navigator.userAgent}`,
     `Secure: ${window.isSecureContext} | Camera API: ${hasCamera} | HA user: ${me?.fromHomeAssistant ?? '?'}`,
     `Camera error: ${cameraError ?? 'none'}`,
+    ...scans.map((scan) => `Live scan: ${describeScan(scan)}`),
     `Coverage: ${entries.filter((entry) => entry.complete).length}/${entries.length}`,
     ...lines,
   ].join('\n');
