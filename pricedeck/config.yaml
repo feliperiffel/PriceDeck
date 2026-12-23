@@ -1,0 +1,19 @@
+name: PriceDeck
+version: "0.1.0"
+slug: pricedeck
+description: Compare grocery prices per unit and keep a shared shopping list
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+# Starts only when asked, until the first tests are done.
+boot: manual
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:tag-multiple
+panel_title: PriceDeck
+# Everyone at home can open it, not only administrators.
+panel_admin: false
+# The app stops for a moment during backups, so the database copy is always consistent.
+backup: cold
