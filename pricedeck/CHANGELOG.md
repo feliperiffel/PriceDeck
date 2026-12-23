@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Tapping + Add opens the camera right away.
+- Price and rating have their own send buttons and always start empty.
+- A saved product shows only the name of its group. Edit opens the fields and has its own Save.
+- Scanning a saved product shows the prices of its group before you type anything.
+- Sending a price or rating no longer rewrites the product.
+
 ## 0.2.0
 
 - New + Add screen: scan, confirm, choose the group and save, with optional price and rating.

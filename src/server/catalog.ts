@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fold } from '../shared/text.ts';
 import type { BaseUnit } from '../shared/quantity.ts';
-import type { Group, PriceView, ProductDetail, SaveError, SaveRequest, SaveResult, Store } from '../shared/types.ts';
+import type { Group, PriceView, ProductDetail, SaveError, SaveRequest, Store, ProductView } from '../shared/types.ts';
 import type { Db } from './db.ts';
 
 export class CatalogError extends Error {
@@ -11,6 +11,8 @@ export class CatalogError extends Error {
     this.code = code;
   }
 }
+
+type SavedProduct = NonNullable<SaveRequest['product']>;
 
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -123,8 +125,13 @@ export class CatalogService {
     return rows.map((row) => ({ ...row, needsLoyalty: row.needsLoyalty === 1 }));
   }
 
-  /** Saves the product and, when given, its price and feedback. All or nothing. */
-  save(request: SaveRequest, userId: string): SaveResult {
+  view(productId: string, userId: string): ProductView | null {
+    const product = this.product(productId, userId);
+    return product && { product, groupPrices: product.group ? this.groupPrices(product.group.id) : [] };
+  }
+
+  /** Saves everything in the request, or nothing. */
+  save(request: SaveRequest, userId: string): ProductView {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const now = new Date().toISOString();
@@ -138,30 +145,22 @@ export class CatalogService {
       if (error instanceof CatalogError && error.code === 'BARCODE_IN_USE') this.logConflict(request);
       throw error;
     }
-    const product = this.product(request.productId, userId);
-    if (!product) throw new CatalogError('INVALID', 'Unknown product');
-    return { product, groupPrices: product.group ? this.groupPrices(product.group.id) : [] };
+    const view = this.view(request.productId, userId);
+    if (!view) throw new CatalogError('INVALID', 'Unknown product');
+    return view;
   }
 
   private apply(request: SaveRequest, userId: string, now: string): void {
-    const { productId, product } = request;
+    const { productId } = request;
     // A phone may send this later, but its clock must not place prices in the future.
     const sent = Date.parse(request.observedAt);
     if (Number.isNaN(sent)) throw new CatalogError('INVALID', 'Invalid date');
     const observedAt = sent > Date.now() + MAX_CLOCK_SKEW_MS ? now : new Date(sent).toISOString();
 
-    const previousGroup = this.db.prepare('SELECT group_id FROM product_group_members WHERE product_id = ?').get(productId) as
-      | { group_id: string }
-      | undefined;
-    // The membership holds the unit, so it leaves before the product can change.
-    this.db.prepare('DELETE FROM product_group_members WHERE product_id = ?').run(productId);
-
-    this.writeProduct(productId, product, now);
-    if (product.barcode) this.addBarcode(productId, product.barcode);
-    this.writeTags(productId, product.tags);
-    const groupId = this.joinGroup(productId, request.groupName, product.baseUnit, now);
-    if (previousGroup && previousGroup.group_id !== groupId) this.dropGroupIfUnused(previousGroup.group_id);
-
+    if (request.product) this.applyProduct(productId, request.product, request.groupName!, now);
+    else if (!this.db.prepare('SELECT 1 FROM products WHERE id = ?').get(productId)) {
+      throw new CatalogError('INVALID', 'Unknown product');
+    }
     if (request.price) this.addPrice(request, userId, observedAt);
     if (request.feedback) {
       const rating = Math.round(request.feedback.rating * 100) / 100;
@@ -172,7 +171,21 @@ export class CatalogService {
     }
   }
 
-  private writeProduct(id: string, product: SaveRequest['product'], now: string): void {
+  private applyProduct(productId: string, product: SavedProduct, groupName: string, now: string): void {
+    const previousGroup = this.db.prepare('SELECT group_id FROM product_group_members WHERE product_id = ?').get(productId) as
+      | { group_id: string }
+      | undefined;
+    // The membership holds the unit, so it leaves before the product can change.
+    this.db.prepare('DELETE FROM product_group_members WHERE product_id = ?').run(productId);
+
+    this.writeProduct(productId, product, now);
+    if (product.barcode) this.addBarcode(productId, product.barcode);
+    this.writeTags(productId, product.tags);
+    const groupId = this.joinGroup(productId, groupName, product.baseUnit, now);
+    if (previousGroup && previousGroup.group_id !== groupId) this.dropGroupIfUnused(previousGroup.group_id);
+  }
+
+  private writeProduct(id: string, product: SavedProduct, now: string): void {
     const locked = this.db.prepare('SELECT locked_fields AS v FROM products WHERE id = ?').get(id) as { v: string } | undefined;
     const lockedFields = JSON.stringify([...new Set([...(locked ? (JSON.parse(locked.v) as string[]) : []), ...product.editedFields])]);
     this.db
@@ -253,6 +266,9 @@ export class CatalogService {
     if (!store) throw new CatalogError('INVALID', 'Unknown store');
     if (price.promo !== undefined && price.promo > price.regular) throw new CatalogError('INVALID', 'Promotion above regular price');
     const hasPromo = price.promo !== undefined;
+    const { quantity } = this.db
+      .prepare('SELECT package_qty * pack_count AS quantity FROM products WHERE id = ?')
+      .get(request.productId) as { quantity: number };
     this.db
       .prepare(
         `INSERT INTO price_observations (id, product_id, source_id, created_by, currency, price_regular, price_promo,
@@ -262,7 +278,7 @@ export class CatalogService {
       .run(
         randomUUID(), request.productId, price.storeId, userId, store.currency, price.regular, price.promo ?? null,
         price.promoLabel?.trim() || null, hasPromo ? (price.promoEndsAt ?? null) : null, hasPromo && price.requiresLoyalty ? 1 : 0,
-        price.deposit, request.product.packageQty * request.product.packCount, observedAt,
+        price.deposit, quantity, observedAt,
       );
   }
 
@@ -272,7 +288,7 @@ export class CatalogService {
       .run(
         randomUUID(),
         'BARCODE_IN_USE',
-        JSON.stringify({ barcode: request.product.barcode, name: request.product.name }),
+        JSON.stringify({ barcode: request.product?.barcode, name: request.product?.name }),
         new Date().toISOString(),
       );
   }

@@ -66,9 +66,14 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
     catalog.search(String(request.query.q ?? '').slice(0, 100), currentUser(db, request.headers).id),
   );
 
+  app.get<{ Params: { id: string } }>('/api/products/:id', async (request, reply) => {
+    const view = catalog.view(request.params.id, currentUser(db, request.headers).id);
+    return view ?? reply.code(404).send({ error: 'NOT_FOUND' });
+  });
+
   app.post<{ Body: SaveRequest }>('/api/save', { schema: { body: saveSchema } }, async (request, reply) => {
     const body = request.body;
-    if (body.product.barcode !== null) {
+    if (body.product && body.product.barcode !== null) {
       body.product.barcode = normalizeBarcode(body.product.barcode);
       if (!body.product.barcode) return reply.code(400).send({ error: 'INVALID' });
     }

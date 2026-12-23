@@ -8,6 +8,8 @@ export const hasLiveCamera = window.isSecureContext && !!navigator.mediaDevices?
 interface Props {
   /** The camera is released when the screen is not visible. */
   active: boolean;
+  /** Opens the live camera each time it changes, except when it is zero. */
+  startRequest?: number;
   onBarcode: (barcode: string, method: CaptureMethod) => void;
   onScan?: (stats: ScanStats) => void;
   onCameraError?: (message: string) => void;
@@ -15,7 +17,7 @@ interface Props {
 }
 
 /** Live camera where the connection allows it, and a photo everywhere else. */
-export function Scanner({ active, onBarcode, onScan, onCameraError, showDetails }: Props) {
+export function Scanner({ active, startRequest = 0, onBarcode, onScan, onCameraError, showDetails }: Props) {
   const [scanning, setScanning] = useState(false);
   const [liveFailed, setLiveFailed] = useState(false);
   const [message, setMessage] = useState<{ text: string; warn: boolean } | null>(null);
@@ -23,6 +25,7 @@ export function Scanner({ active, onBarcode, onScan, onCameraError, showDetails 
   const [torch, setTorch] = useState<{ set: NonNullable<LiveScan['setTorch']>; on: boolean } | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const camera = useRef<AbortController | null>(null);
+  const running = useRef<Promise<void>>(Promise.resolve());
   const live = hasLiveCamera && !liveFailed;
 
   useEffect(() => {
@@ -34,9 +37,19 @@ export function Scanner({ active, onBarcode, onScan, onCameraError, showDetails 
     if (!active) camera.current?.abort();
   }, [active]);
 
-  async function startCamera() {
+  useEffect(() => {
+    if (startRequest > 0 && live) startCamera();
+  }, [startRequest]);
+
+  /** One camera at a time: many phones cannot open the second before the first is released. */
+  function startCamera() {
+    camera.current?.abort();
     const controller = new AbortController();
     camera.current = controller;
+    running.current = running.current.then(() => (controller.signal.aborted ? undefined : scan(controller)));
+  }
+
+  async function scan(controller: AbortController) {
     setScanning(true);
     setMessage(null);
     setStats(null);

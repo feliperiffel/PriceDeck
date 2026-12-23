@@ -5,7 +5,7 @@ import { openDb } from '../src/server/db.ts';
 import { LookupService } from '../src/server/lookup.ts';
 import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
 import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
-import type { Group, SaveRequest, SaveResult, Store } from '../src/shared/types.ts';
+import type { Group, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
 
 const COKE = '5449000000996';
 
@@ -16,7 +16,7 @@ async function setup() {
   const store = (name: string) => stores.find((entry) => entry.name === name)!.id;
   const request = (
     name: string,
-    over: { product?: Partial<SaveRequest['product']>; [key: string]: unknown } = {},
+    over: { product?: Partial<NonNullable<SaveRequest['product']>>; [key: string]: unknown } = {},
   ): SaveRequest => {
     const { product, ...rest } = over;
     return {
@@ -30,7 +30,7 @@ async function setup() {
   const save = async (payload: SaveRequest, user?: string) => {
     const response = await post(payload, user);
     expect(response.statusCode, response.body).toBe(200);
-    return response.json() as SaveResult;
+    return response.json() as ProductView;
   };
   const count = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
   return { db, app, request, price, post, save, count };
@@ -81,7 +81,7 @@ describe('saving', () => {
     const { request, save, count } = await setup();
     const first = request('Capsules', { groupName: 'Coffee' });
     await save(first);
-    const changed = { ...first, opId: randomUUID(), product: { ...first.product, baseUnit: 'un' as const, packageQty: 10 } };
+    const changed = { ...first, opId: randomUUID(), product: { ...first.product!, baseUnit: 'un' as const, packageQty: 10 } };
     expect((await save(changed)).product).toMatchObject({ baseUnit: 'un', group: { name: 'Coffee' } });
     await save({ ...changed, opId: randomUUID(), groupName: 'Coffee capsules' });
     expect(count('product_groups')).toBe(1);
@@ -91,8 +91,27 @@ describe('saving', () => {
     const { db, request, price, save } = await setup();
     const first = request('Juice', { price: price('Lidl', 100) });
     await save(first);
-    await save({ ...first, opId: randomUUID(), price: undefined, product: { ...first.product, packageQty: 900 } });
+    await save({ ...first, opId: randomUUID(), price: undefined, product: { ...first.product!, packageQty: 900 } });
     expect(db.prepare('SELECT base_qty FROM price_observations').get()).toMatchObject({ base_qty: 1000 });
+  });
+
+  it('adds a price or a rating without rewriting the product', async () => {
+    const { app, request, price, save, post, count } = await setup();
+    const first = request('Juice');
+    await save(first);
+    // Someone else changed the product in the meantime.
+    await save({ ...first, opId: randomUUID(), product: { ...first.product!, name: 'Better name', packageQty: 500 } });
+    const only = (extra: object) =>
+      ({ opId: randomUUID(), productId: first.productId, observedAt: new Date().toISOString(), ...extra }) as SaveRequest;
+    await save(only({ feedback: { rating: 3 } }));
+    const view = await save(only({ price: price('Lidl', 100) }));
+    expect(view).toMatchObject({ product: { name: 'Better name' }, groupPrices: [{ ppsu: 0.2 }] });
+    expect((await app.inject({ url: `/api/products/${first.productId}`, headers: { 'x-remote-user-id': 'felipe' } })).json()).toEqual(view);
+
+    expect((await post({ ...only({ price: price('Lidl', 100) }), productId: randomUUID() })).statusCode).toBe(400);
+    expect((await post(only({ product: first.product }))).statusCode).toBe(400);
+    expect((await app.inject(`/api/products/${randomUUID()}`)).statusCode).toBe(404);
+    expect(count('price_observations')).toBe(1);
   });
 
   it('applies promotions and rejects one above the regular price', async () => {

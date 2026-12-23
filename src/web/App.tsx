@@ -18,11 +18,17 @@ const ICONS: Record<Tab, ReactNode> = {
 
 export function App() {
   const [tab, setTab] = useState<Tab>('add');
+  const [addTaps, setAddTaps] = useState(0);
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => {
     api.me().then(setMe, () => undefined);
   }, []);
+
+  function open(name: Tab) {
+    setTab(name);
+    if (name === 'add') setAddTaps((count) => count + 1);
+  }
 
   return (
     <>
@@ -34,11 +40,11 @@ export function App() {
       {/* Screens stay mounted, so changing tabs does not lose what was typed. */}
       <main hidden={tab !== 'search'}><p className="muted">{t.searchSoon}</p></main>
       <main hidden={tab !== 'list'}><p className="muted">{t.listSoon}</p></main>
-      <main hidden={tab !== 'add'}><Add active={tab === 'add'} /></main>
+      <main hidden={tab !== 'add'}><Add active={tab === 'add'} taps={addTaps} /></main>
       <main hidden={tab !== 'menu'}><Menu active={tab === 'menu'} me={me} /></main>
       <nav>
         {TABS.map((name) => (
-          <button type="button" key={name} aria-current={name === tab ? 'page' : undefined} onClick={() => setTab(name)}>
+          <button type="button" key={name} aria-current={name === tab ? 'page' : undefined} onClick={() => open(name)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>
             {t.tabs[name]}
           </button>

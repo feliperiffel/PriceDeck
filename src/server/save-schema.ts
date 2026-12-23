@@ -6,7 +6,8 @@ const cents = { type: 'integer', minimum: 0, maximum: 100_000_000 };
 export const saveSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['opId', 'productId', 'observedAt', 'product', 'groupName'],
+  required: ['opId', 'productId', 'observedAt'],
+  dependencies: { product: ['groupName'], groupName: ['product'] },
   properties: {
     opId: uuid,
     productId: uuid,

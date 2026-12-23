@@ -8,7 +8,8 @@ Experimental. This version registers products and prices. Search and the shoppin
 2. Check the details. PriceDeck only asks for what no source knows.
 3. Confirm the group. A group holds products you would buy in place of each other, and its prices
    are compared per kg, litre or unit.
-4. If you want, add the price, the store and your rating, then save.
+4. Send the price and, if you want, your rating. Each one has its own button. For a new product,
+   either of them also saves the product.
 
 The live camera needs an HTTPS address. On other connections PriceDeck uses photos.
 

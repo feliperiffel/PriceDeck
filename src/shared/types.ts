@@ -122,13 +122,18 @@ export interface ScanResult {
   lookup: LookupResult | null;
 }
 
+/**
+ * Creates or changes a product, adds a price, adds a rating, or several of these at once.
+ * Prices and ratings are history: they are sent alone and never rewrite the product.
+ */
 export interface SaveRequest {
   /** Sent again unchanged on a retry, so nothing is saved twice. */
   opId: string;
   productId: string;
   observedAt: string;
-  product: ProductFields & { barcode: string | null; editedFields: string[] };
-  groupName: string;
+  /** Required for a new product. Always sent together with groupName. */
+  product?: ProductFields & { barcode: string | null; editedFields: string[] };
+  groupName?: string;
   price?: {
     storeId: string;
     regular: number;
@@ -141,7 +146,8 @@ export interface SaveRequest {
   feedback?: { rating: number; note?: string };
 }
 
-export interface SaveResult {
+/** A product and how it compares with its group. */
+export interface ProductView {
   product: ProductDetail;
   /** Current prices in the product's group, best first. */
   groupPrices: PriceView[];
