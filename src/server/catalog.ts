@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { fold } from '../shared/text.ts';
 import type { BaseUnit } from '../shared/quantity.ts';
-import type { Group, PriceView, ProductDetail, SaveError, SaveRequest, Store, ProductView } from '../shared/types.ts';
+import type {
+  Group, GroupView, PriceEntry, PriceView, ProductDetail, ProductHistory, ProductSummary, ProductView, SaveError, SaveRequest, Store,
+} from '../shared/types.ts';
 import type { Db } from './db.ts';
 
 export class CatalogError extends Error {
@@ -53,26 +55,127 @@ export class CatalogService {
     return row ? this.product(row.product_id, userId) : null;
   }
 
-  /** Every word must appear in the name, brand, group or tags. */
-  search(query: string, userId: string, limit = 20): ProductDetail[] {
+  /** Every word must appear in the name, brand, group or tags. Without words, the latest activity comes first. */
+  search(query: string, limit = 50): ProductSummary[] {
     const words = fold(query).split(/\s+/).filter(Boolean).slice(0, 8);
-    if (!words.length) return [];
     const rows = this.db
       .prepare(
-        `SELECT p.id FROM products p
-         LEFT JOIN product_group_members m ON m.product_id = p.id
-         LEFT JOIN product_groups g ON g.id = m.group_id
-         LEFT JOIN product_tags pt ON pt.product_id = p.id
-         LEFT JOIN tags t ON t.id = pt.tag_id
-         WHERE p.archived_at IS NULL
-         GROUP BY p.id
-         HAVING ${words
-           .map(() => "instr(fold(concat_ws(' ', p.name, p.brand, g.name, group_concat(t.name, ' '))), ?) > 0")
-           .join(' AND ')}
-         ORDER BY p.name LIMIT ?`,
+        `WITH found AS (
+           SELECT p.id, g.name AS group_name,
+                  fold(concat_ws(' ', p.name, p.brand, g.name, group_concat(t.name, ' '))) AS text
+           FROM products p
+           LEFT JOIN product_group_members m ON m.product_id = p.id
+           LEFT JOIN product_groups g ON g.id = m.group_id
+           LEFT JOIN product_tags pt ON pt.product_id = p.id
+           LEFT JOIN tags t ON t.id = pt.tag_id
+           WHERE p.archived_at IS NULL
+           GROUP BY p.id
+         ), best AS (
+           SELECT c.*, s.name AS store_name,
+                  row_number() OVER (PARTITION BY c.product_id ORDER BY c.ppsu, c.observed_at DESC) AS rn
+           FROM current_prices c JOIN sources s ON s.id = c.source_id AND s.is_active = 1
+         )
+         SELECT p.id, p.name, p.brand, p.image_url, p.base_unit, p.package_qty, p.pack_count, f.group_name,
+                r.avg_rating, coalesce(r.rating_count, 0) AS rating_count,
+                (SELECT note FROM product_feedback n WHERE n.product_id = p.id AND n.note IS NOT NULL
+                 ORDER BY n.recorded_at DESC, n.rowid DESC LIMIT 1) AS note,
+                b.source_id, b.store_name, b.currency, b.price, b.ppsu, b.needs_loyalty, b.observed_at
+         FROM found f
+         JOIN products p ON p.id = f.id
+         LEFT JOIN best b ON b.product_id = p.id AND b.rn = 1
+         LEFT JOIN product_ratings r ON r.product_id = p.id
+         WHERE ${words.map(() => 'instr(f.text, ?) > 0').join(' AND ') || '1'}
+         ORDER BY ${
+           words.length
+             ? 'f.group_name, b.ppsu IS NULL, b.ppsu, p.name'
+             : `max(p.updated_at,
+                 coalesce((SELECT max(observed_at) FROM price_observations o WHERE o.product_id = p.id), ''),
+                 coalesce((SELECT max(recorded_at) FROM product_feedback o WHERE o.product_id = p.id), '')) DESC, p.name`
+         }
+         LIMIT ?`,
       )
-      .all(...words, limit) as { id: string }[];
-    return rows.map((row) => this.product(row.id, userId)!);
+      .all(...words, limit) as Record<string, string | number | null>[];
+    return rows.map((row) => {
+      const shared = { avgRating: row['avg_rating'] as number | null, ratingCount: row['rating_count'] as number };
+      const baseUnit = row['base_unit'] as BaseUnit;
+      return {
+        ...shared,
+        id: row['id'] as string,
+        name: row['name'] as string,
+        brand: row['brand'] as string | null,
+        imageUrl: row['image_url'] as string | null,
+        baseUnit,
+        packageQty: row['package_qty'] as number,
+        packCount: row['pack_count'] as number,
+        groupName: row['group_name'] as string | null,
+        note: row['note'] as string | null,
+        best:
+          row['source_id'] === null
+            ? null
+            : {
+                ...shared,
+                productId: row['id'] as string,
+                productName: row['name'] as string,
+                storeId: row['source_id'] as string,
+                storeName: row['store_name'] as string,
+                currency: row['currency'] as string,
+                price: row['price'] as number,
+                ppsu: row['ppsu'] as number,
+                baseUnit,
+                needsLoyalty: row['needs_loyalty'] === 1,
+                observedAt: row['observed_at'] as string,
+              },
+      };
+    });
+  }
+
+  group(id: string): GroupView | null {
+    const group = this.db.prepare('SELECT id, name FROM product_groups WHERE id = ?').get(id) as { id: string; name: string } | undefined;
+    if (!group) return null;
+    const prices = this.groupPrices(id);
+    const priced = new Set(prices.map((entry) => entry.productId));
+    const members = this.db
+      .prepare(
+        `SELECT p.id, p.name FROM product_group_members m JOIN products p ON p.id = m.product_id
+         WHERE m.group_id = ? AND p.archived_at IS NULL ORDER BY p.name`,
+      )
+      .all(id) as { id: string; name: string }[];
+    return { ...group, prices, withoutPrice: members.filter((member) => !priced.has(member.id)).map(({ id, name }) => ({ id, name })) };
+  }
+
+  history(productId: string, userId: string, limit = 100): ProductHistory | null {
+    const view = this.view(productId, userId);
+    if (!view) return null;
+    const history = this.db
+      .prepare(
+        `SELECT o.id, s.name AS storeName, o.currency, o.price_regular AS regular, o.price_promo AS promo,
+                o.promo_label AS promoLabel, o.promo_ends_at AS promoEndsAt, o.requires_loyalty AS requiresLoyalty,
+                o.deposit, coalesce(o.price_promo, o.price_regular) / o.base_qty AS ppsu,
+                o.observed_at AS observedAt, u.display_name AS userName
+         FROM price_observations o
+         JOIN sources s ON s.id = o.source_id
+         LEFT JOIN users u ON u.id = o.created_by
+         WHERE o.product_id = ? AND o.voided_at IS NULL
+         ORDER BY o.observed_at DESC, o.rowid DESC LIMIT ?`,
+      )
+      .all(productId, limit) as unknown as (Omit<PriceEntry, 'requiresLoyalty'> & { requiresLoyalty: number })[];
+    const ratings = this.db
+      .prepare(
+        `SELECT userName, rating, note, recordedAt FROM (
+           SELECT u.display_name AS userName, f.rating, f.note, f.recorded_at AS recordedAt,
+                  row_number() OVER (PARTITION BY f.user_id ORDER BY f.recorded_at DESC, f.rowid DESC) AS rn
+           FROM product_feedback f JOIN users u ON u.id = f.user_id
+           WHERE f.product_id = ?
+         ) WHERE rn = 1 ORDER BY userName`,
+      )
+      .all(productId) as unknown as ProductHistory['ratings'];
+    return { ...view, history: history.map((entry) => ({ ...entry, requiresLoyalty: entry.requiresLoyalty === 1 })), ratings };
+  }
+
+  /** A wrong price stops counting but stays in the database. Returns false when it does not exist. */
+  voidPrice(id: string): boolean {
+    this.db.prepare('UPDATE price_observations SET voided_at = ? WHERE id = ? AND voided_at IS NULL').run(new Date().toISOString(), id);
+    return this.db.prepare('SELECT 1 FROM price_observations WHERE id = ?').get(id) !== undefined;
   }
 
   product(id: string, userId: string): ProductDetail | null {
@@ -114,10 +217,11 @@ export class CatalogService {
       .prepare(
         `SELECT gp.product_id AS productId, p.name AS productName, gp.source_id AS storeId, s.name AS storeName,
                 gp.currency, gp.price, gp.ppsu, p.base_unit AS baseUnit, gp.needs_loyalty AS needsLoyalty,
-                gp.observed_at AS observedAt
+                gp.observed_at AS observedAt, gp.avg_rating AS avgRating, coalesce(r.rating_count, 0) AS ratingCount
          FROM group_prices gp
          JOIN products p ON p.id = gp.product_id
          JOIN sources s ON s.id = gp.source_id
+         LEFT JOIN product_ratings r ON r.product_id = gp.product_id
          WHERE gp.group_id = ?
          ORDER BY gp.currency, gp.rank_in_group`,
       )

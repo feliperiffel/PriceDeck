@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Me } from '../shared/types.ts';
 import { api } from './api.ts';
 import { t } from './i18n.ts';
-import { Add } from './screens/Add.tsx';
+import { Add, type OpenRequest } from './screens/Add.tsx';
 import { Menu } from './screens/Menu.tsx';
+import { Search } from './screens/Search.tsx';
 import tag from './tag.png';
 
 const TABS = ['search', 'list', 'add', 'menu'] as const;
@@ -17,8 +18,9 @@ const ICONS: Record<Tab, ReactNode> = {
 };
 
 export function App() {
-  const [tab, setTab] = useState<Tab>('add');
-  const [addTaps, setAddTaps] = useState(0);
+  const [tab, setTab] = useState<Tab>('search');
+  const [taps, setTaps] = useState<Record<Tab, number>>({ search: 0, list: 0, add: 0, menu: 0 });
+  const [addRequest, setAddRequest] = useState<OpenRequest | null>(null);
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => {
@@ -27,7 +29,7 @@ export function App() {
 
   function open(name: Tab) {
     setTab(name);
-    if (name === 'add') setAddTaps((count) => count + 1);
+    setTaps((all) => ({ ...all, [name]: all[name] + 1 }));
   }
 
   return (
@@ -38,9 +40,19 @@ export function App() {
         {me && <span className="avatar" role="img" aria-label={me.displayName}>{initials(me.displayName)}</span>}
       </header>
       {/* Screens stay mounted, so changing tabs does not lose what was typed. */}
-      <main hidden={tab !== 'search'}><p className="muted">{t.searchSoon}</p></main>
+      <main hidden={tab !== 'search'}>
+        <Search
+          active={tab === 'search'}
+          taps={taps.search}
+          onAdd={(product) => {
+            if (!product) return open('add');
+            setTab('add');
+            setAddRequest({ product });
+          }}
+        />
+      </main>
       <main hidden={tab !== 'list'}><p className="muted">{t.listSoon}</p></main>
-      <main hidden={tab !== 'add'}><Add active={tab === 'add'} taps={addTaps} /></main>
+      <main hidden={tab !== 'add'}><Add active={tab === 'add'} taps={taps.add} request={addRequest} /></main>
       <main hidden={tab !== 'menu'}><Menu active={tab === 'menu'} me={me} /></main>
       <nav>
         {TABS.map((name) => (

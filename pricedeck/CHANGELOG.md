@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- New Search screen: find products and groups by name, tag or barcode, with the best price,
+  the price per unit, the rating and the latest note.
+- Product details with each person's rating, the group comparison and the price history.
+- A wrong price can be deleted from the price history.
+- Prices older than 30 days are pointed out.
+
 ## 0.2.1
 
 - Tapping + Add opens the camera right away.

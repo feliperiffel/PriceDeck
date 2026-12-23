@@ -5,7 +5,7 @@ import { openDb } from '../src/server/db.ts';
 import { LookupService } from '../src/server/lookup.ts';
 import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
 import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
-import type { Group, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
+import type { Group, GroupView, ProductHistory, ProductSummary, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
 
 const COKE = '5449000000996';
 
@@ -161,6 +161,64 @@ describe('saving', () => {
       expect((await app.inject({ url: '/api/products', query: { q } })).json(), q).toHaveLength(1);
     }
     expect((await app.inject('/api/products?q=%25')).json()).toHaveLength(0);
+  });
+});
+
+describe('searching', () => {
+  it('shows the best price, rating and latest note of each product', async () => {
+    const { app, request, price, save } = await setup();
+    const juice = request('Juice', { price: price('Tesco', 150), feedback: { rating: 4, note: 'Sweet' } });
+    await save(juice);
+    const only = (extra: object) => ({ opId: randomUUID(), productId: juice.productId, observedAt: new Date().toISOString(), ...extra }) as SaveRequest;
+    await save(only({ price: price('Lidl', 115) }));
+    await save(only({ feedback: { rating: 5 } }), 'other');
+    await save(request('Cheap juice', { price: price('Aldi', 90) }));
+    await save(request('Unpriced juice'));
+
+    const found = (await app.inject('/api/products?q=juice')).json() as ProductSummary[];
+    expect(found.map((entry) => [entry.name, entry.best?.storeName, entry.best?.price])).toEqual([
+      ['Cheap juice', 'Aldi', 90], ['Juice', 'Lidl', 115], ['Unpriced juice', undefined, undefined],
+    ]);
+    expect(found[1]).toMatchObject({ avgRating: 4.5, ratingCount: 2, note: 'Sweet', groupName: 'Suco de laranja' });
+
+    await save(only({ price: price('Lidl', 116, {}), observedAt: new Date(Date.now() + 1000).toISOString() }));
+    expect(((await app.inject('/api/products')).json() as ProductSummary[])[0]!.name).toBe('Juice');
+  });
+
+  it('lists the group with and without prices', async () => {
+    const { app, request, price, save } = await setup();
+    const { product } = await save(request('Juice', { price: price('Lidl', 115) }));
+    await save(request('Unpriced'));
+    const view = (await app.inject(`/api/groups/${product.group!.id}`)).json() as GroupView;
+    expect([view.prices.map((entry) => entry.productName), view.withoutPrice.map((entry) => entry.name)]).toEqual([['Juice'], ['Unpriced']]);
+    expect((await app.inject('/api/groups/none')).statusCode).toBe(404);
+  });
+
+  it('removes a wrong price from comparisons and brings the previous one back', async () => {
+    const { app, db, request, price, save } = await setup();
+    const juice = request('Juice', { price: price('Lidl', 115), observedAt: '2026-01-01T00:00:00.000Z' });
+    await save(juice);
+    await save({ opId: randomUUID(), productId: juice.productId, observedAt: '2026-01-02T00:00:00.000Z', price: price('Lidl', 11) });
+    const read = async () => (await app.inject(`/api/products/${juice.productId}/history`)).json() as ProductHistory;
+    const before = await read();
+    expect(before.history.map((entry) => entry.regular)).toEqual([11, 115]);
+    const url = `/api/prices/${before.history[0]!.id}`;
+    expect([(await app.inject({ method: 'DELETE', url })).statusCode, (await app.inject({ method: 'DELETE', url })).statusCode]).toEqual([204, 204]);
+    const after = await read();
+    expect([after.history.length, after.groupPrices[0]!.price]).toEqual([1, 115]);
+    expect(db.prepare('SELECT count(*) AS n FROM price_observations').get()).toMatchObject({ n: 2 });
+    expect((await app.inject({ method: 'DELETE', url: '/api/prices/none' })).statusCode).toBe(404);
+  });
+
+  it('shows the latest rating of each person', async () => {
+    const { app, request, save } = await setup();
+    const juice = request('Juice', { feedback: { rating: 2, note: 'old' } });
+    await save(juice);
+    const again = (rating: number) => ({ opId: randomUUID(), productId: juice.productId, observedAt: new Date().toISOString(), feedback: { rating } }) as SaveRequest;
+    await save(again(4));
+    await save(again(5), 'other');
+    const { ratings } = (await app.inject(`/api/products/${juice.productId}/history`)).json() as ProductHistory;
+    expect(ratings.map((entry) => entry.rating).sort()).toEqual([4, 5]);
   });
 });
 

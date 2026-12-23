@@ -63,13 +63,26 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
   app.get('/api/groups', async () => catalog.groups());
 
   app.get<{ Querystring: { q?: string } }>('/api/products', async (request) =>
-    catalog.search(String(request.query.q ?? '').slice(0, 100), currentUser(db, request.headers).id),
+    catalog.search(String(request.query.q ?? '').slice(0, 100)),
   );
 
   app.get<{ Params: { id: string } }>('/api/products/:id', async (request, reply) => {
     const view = catalog.view(request.params.id, currentUser(db, request.headers).id);
     return view ?? reply.code(404).send({ error: 'NOT_FOUND' });
   });
+
+  app.get<{ Params: { id: string } }>('/api/products/:id/history', async (request, reply) => {
+    const history = catalog.history(request.params.id, currentUser(db, request.headers).id);
+    return history ?? reply.code(404).send({ error: 'NOT_FOUND' });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/groups/:id', async (request, reply) =>
+    catalog.group(request.params.id) ?? reply.code(404).send({ error: 'NOT_FOUND' }),
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/prices/:id', async (request, reply) =>
+    catalog.voidPrice(request.params.id) ? reply.code(204).send() : reply.code(404).send({ error: 'NOT_FOUND' }),
+  );
 
   app.post<{ Body: SaveRequest }>('/api/save', { schema: { body: saveSchema } }, async (request, reply) => {
     const body = request.body;

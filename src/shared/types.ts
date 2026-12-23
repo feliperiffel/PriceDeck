@@ -93,6 +93,50 @@ export interface PriceView {
   baseUnit: BaseUnit;
   needsLoyalty: boolean;
   observedAt: string;
+  avgRating: number | null;
+  ratingCount: number;
+}
+
+/** A search result: the product and its best current price. */
+export interface ProductSummary {
+  id: string;
+  name: string;
+  brand: string | null;
+  imageUrl: string | null;
+  baseUnit: BaseUnit;
+  packageQty: number;
+  packCount: number;
+  groupName: string | null;
+  avgRating: number | null;
+  ratingCount: number;
+  /** The most recent note from anyone. */
+  note: string | null;
+  best: PriceView | null;
+}
+
+export interface PriceEntry {
+  id: string;
+  storeName: string;
+  currency: string;
+  regular: number;
+  promo: number | null;
+  promoLabel: string | null;
+  promoEndsAt: string | null;
+  requiresLoyalty: boolean;
+  deposit: number;
+  /** In cents per g, ml or unit, with the quantity the package had then. */
+  ppsu: number;
+  observedAt: string;
+  /** Null when it was read automatically. */
+  userName: string | null;
+}
+
+export interface GroupView {
+  id: string;
+  name: string;
+  /** Current prices, best first. */
+  prices: PriceView[];
+  withoutPrice: { id: string; name: string }[];
 }
 
 export interface ProductFields {
@@ -151,6 +195,13 @@ export interface ProductView {
   product: ProductDetail;
   /** Current prices in the product's group, best first. */
   groupPrices: PriceView[];
+}
+
+export interface ProductHistory extends ProductView {
+  /** Newest first. */
+  history: PriceEntry[];
+  /** The latest rating of each person. */
+  ratings: { userName: string; rating: number; note: string | null; recordedAt: string }[];
 }
 
 export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'INVALID';

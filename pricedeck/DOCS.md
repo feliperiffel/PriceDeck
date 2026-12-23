@@ -1,6 +1,6 @@
 # PriceDeck
 
-Experimental. This version registers products and prices. Search and the shopping list come next.
+Experimental. This version registers products and compares prices. The shopping list comes next.
 
 ## Add a product
 
@@ -10,6 +10,11 @@ Experimental. This version registers products and prices. Search and the shoppin
    are compared per kg, litre or unit.
 4. Send the price and, if you want, your rating. Each one has its own button. For a new product,
    either of them also saves the product.
+
+## Search
+
+Type a name, group, tag or barcode, or scan it. Open a product to see its ratings, the comparison
+with its group and the price history, where a wrong price can be deleted.
 
 The live camera needs an HTTPS address. On other connections PriceDeck uses photos.
 

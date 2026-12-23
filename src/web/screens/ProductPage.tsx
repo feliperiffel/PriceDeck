@@ -11,7 +11,7 @@ import {
 import { locale, t } from '../i18n.ts';
 import { uuid } from '../uuid.ts';
 import type { Opened } from './Add.tsx';
-import { Field, Status, Thumb, type Message } from './parts.tsx';
+import { Comparison, Field, Status, Thumb, type Message } from './parts.tsx';
 
 const LAST_STORE = 'pricedeck.lastStore';
 
@@ -445,34 +445,6 @@ function PriceForm({ price, storeId, stores, product, busy, sending, message, on
       <button className="primary" disabled={busy}>{sending ? t.saving : t.sendPrice}</button>
       <Status message={message} />
     </form>
-  );
-}
-
-function Comparison({ title, prices, productId }: { title: string; prices: PriceView[]; productId: string }) {
-  return (
-    <section>
-      <h3>{title}</h3>
-      <ul className="entries">
-        {prices.map((entry, index) => (
-          <li key={`${entry.productId}-${entry.storeId}`} className="price-row">
-            <span>
-              {entry.productId === productId ? <strong>{entry.productName}</strong> : entry.productName}
-              <small className="muted">
-                {[
-                  entry.storeName,
-                  entry.needsLoyalty ? t.loyaltyShort : null,
-                  new Date(entry.observedAt).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }),
-                ].filter(Boolean).join(' · ')}
-              </small>
-            </span>
-            <span className="amounts mono">
-              <span className={index === 0 ? 'good' : undefined}>{formatPpsu(entry.ppsu, entry.baseUnit, entry.currency, locale)}</span>
-              <small className="muted">{formatMoney(entry.price, entry.currency, locale)}</small>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
