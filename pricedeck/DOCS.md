@@ -8,7 +8,8 @@ Experimental. This version registers products and compares prices. The shopping 
 2. Check the details. PriceDeck only asks for what no source knows.
 3. Choose the group, or create it if it does not exist. A group holds products you would buy in
    place of each other, and its prices are compared per kg, litre or unit.
-4. If there is no photo, tap the square with the camera to take one.
+4. If there is no photo, tap the square with the camera to take one. Drag the corners
+   to keep only the product, and turn the photo if needed.
 5. Add the price and, if you want, your rating. Each one has its own button. For a new product,
    either of them also saves the product. A store that is not on the list can be created there.
 6. To rate, touch a star. Slide without letting go to adjust it, or type the number.

@@ -257,6 +257,22 @@ dialog { width: min(calc(100% - 48px), 340px); padding: 20px; background: var(--
 dialog::backdrop { background: #000a; }
 dialog p { font-size: 1.125rem; font-weight: 600; text-align: center; }
 
+.photo-editor { width: min(calc(100% - 24px), 560px); max-width: none; max-height: none; }
+.photo-editor .with-icon { justify-content: space-between; }
+/* The space around the photo lets a finger hold its edges. */
+.crop-stage { display: grid; justify-items: center; margin: 0 -20px; padding: 16px 28px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: move; }
+.crop-area { position: relative; }
+.crop-area canvas { display: block; width: 100%; height: 100%; }
+.crop-area > :first-child { height: 100%; overflow: hidden; }
+.crop-frame { position: absolute; border: 2px solid var(--iris); }
+.crop-shade { position: absolute; inset: 0; overflow: hidden; }
+.crop-shade > div { position: absolute; box-shadow: 0 0 0 100vmax #000a; }
+.crop-frame i { position: absolute; width: 22px; height: 22px; border: solid #fff; border-width: 5px 0 0 5px; border-radius: 4px 0 0; }
+.crop-frame i:nth-child(1) { top: -5px; left: -5px; }
+.crop-frame i:nth-child(2) { top: -5px; right: -5px; transform: rotate(90deg); }
+.crop-frame i:nth-child(3) { bottom: -5px; right: -5px; transform: rotate(180deg); }
+.crop-frame i:nth-child(4) { bottom: -5px; left: -5px; transform: rotate(270deg); }
+
 /* On phones these only group the cards, which keep one column. */
 .detail, .product-page, .product-page > div { display: contents; }
 

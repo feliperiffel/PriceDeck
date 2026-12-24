@@ -1,3 +1,4 @@
+import { dragFrame, findGrip, turnFrame, type Rect } from '../src/shared/crop.ts';
 import { emptyProduct, findProductProblem, toProduct } from '../src/web/draft.ts';
 import { describe, expect, it } from 'vitest';
 import { normalizeBarcode } from '../src/shared/barcode.ts';
@@ -49,5 +50,29 @@ describe('product form', () => {
   it('refuses a wrong barcode instead of ignoring it', () => {
     expect(findProductProblem(draft)).toBeNull();
     expect(findProductProblem({ ...draft, barcodeText: '123' })).toBe('barcode');
+  });
+});
+
+describe('photo crop', () => {
+  const frame = { x: 0.2, y: 0.2, width: 0.6, height: 0.6 };
+  const reach = { x: 0.1, y: 0.1 };
+  const min = { x: 0.1, y: 0.1 };
+
+  it('finds what the finger holds', () => {
+    expect(findGrip(frame, { x: 0.15, y: 0.82 }, reach)).toEqual({ x: -1, y: 1 });
+    expect(findGrip(frame, { x: 0.5, y: 0.2 }, reach)).toEqual({ x: 0, y: -1 });
+    expect(findGrip(frame, { x: 0.5, y: 0.5 }, reach)).toEqual({ x: 0, y: 0 });
+    expect(findGrip(frame, { x: 0.05, y: 0.5 }, reach)).toBeNull();
+    // A small frame can still be moved by its middle.
+    expect(findGrip({ x: 0.4, y: 0.4, width: 0.1, height: 0.1 }, { x: 0.45, y: 0.45 }, reach)).toEqual({ x: 0, y: 0 });
+  });
+
+  it('keeps the frame inside the photo and large enough', () => {
+    const near = (actual: Rect, x: number, y: number, width: number, height: number) =>
+      [actual.x, actual.y, actual.width, actual.height].forEach((value, index) => expect(value).toBeCloseTo([x, y, width, height][index]!));
+    near(dragFrame(frame, { x: 0, y: 0 }, { x: 5, y: -5 }, min), 0.4, 0, 0.6, 0.6);
+    near(dragFrame(frame, { x: -1, y: 0 }, { x: 5, y: 5 }, min), 0.7, 0.2, 0.1, 0.6);
+    near(dragFrame(frame, { x: 1, y: 1 }, { x: 5, y: -5 }, min), 0.2, 0.2, 0.8, 0.1);
+    near(turnFrame({ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }), 0.4, 0.1, 0.4, 0.3);
   });
 });

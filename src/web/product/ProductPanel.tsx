@@ -15,14 +15,13 @@ interface Props {
   active: boolean;
   busy: boolean;
   saving: boolean;
-  uploading: boolean;
   problem: ProductProblem | null;
   message: Message | undefined;
   /** Notices about the data, shown above the fields. */
   children?: ReactNode;
   onChange: (values: Partial<ProductDraft>) => void;
   onBarcode: (barcode: string) => void;
-  onPhoto: (file: File) => void;
+  onPhoto: (jpeg: Blob) => Promise<boolean>;
   onEdit: () => void;
   onSave: () => void;
   /** Absent for a new product. */
@@ -79,7 +78,7 @@ function Amounts({ draft }: { draft: ProductDraft }) {
   );
 }
 
-function Fields({ draft, active, problem, uploading, onChange, onBarcode, onPhoto }: Props) {
+function Fields({ draft, active, problem, onChange, onBarcode, onPhoto }: Props) {
   const invalid = (field: ProductProblem) => problem === field || undefined;
   const typedBarcode = draft.barcodeText.trim();
 
@@ -100,7 +99,7 @@ function Fields({ draft, active, problem, uploading, onChange, onBarcode, onPhot
   return (
     <>
       <div className="product">
-        <PhotoButton key={draft.imageUrl} url={draft.imageUrl} busy={uploading} onPhoto={onPhoto} />
+        <PhotoButton url={draft.imageUrl} onPhoto={onPhoto} />
         <div className="with-button">
           <input
             className="mono"

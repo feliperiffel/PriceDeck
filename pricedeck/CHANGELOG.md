@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.8
+
+- Crop and turn a product photo right after taking it. A photo you took before can be cropped too:
+  edit the product and tap the photo.
+
 ## 0.3.7
 
 - Search: tapping a group in the results also ends the search and brings the group to the top of

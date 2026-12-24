@@ -11,7 +11,6 @@ import { locale, t } from '../i18n.ts';
 import type { Lists } from '../lists.ts';
 import type { Opened } from '../screens/Add.tsx';
 import type { Message } from '../screens/parts.tsx';
-import { reducePhoto } from '../photo.ts';
 import { uuid } from '../uuid.ts';
 import { clashes, GroupEditor, GroupSummary, proposeGroup } from './GroupPanel.tsx';
 import { PriceHistory } from './PriceHistory.tsx';
@@ -59,8 +58,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
   const [note, setNote] = useState('');
   const [messages, setMessages] = useState<Partial<Record<Part, Message>>>({});
   const [sending, setSending] = useState<Part | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const busy = sending !== null || uploading;
+  const busy = sending !== null;
   /** Changes after each save, so a new form starts empty. */
   const [sent, setSent] = useState(0);
   const lastTry = useRef<Partial<Record<Part, { body: string; opId: string; observedAt: string }>>>({});
@@ -210,16 +208,13 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
     }
   }
 
-  async function addPhoto(file: File) {
-    setUploading(true);
-    report('product');
+  async function addPhoto(jpeg: Blob): Promise<boolean> {
     try {
-      const imageUrl = await api.addPhoto(await reducePhoto(file));
-      setDraft((before) => ({ ...before, imageUrl }));
+      const imageUrl = await api.addPhoto(jpeg);
+      change({ imageUrl });
+      return true;
     } catch {
-      report('product', { text: t.photoFailed, ok: false });
-    } finally {
-      setUploading(false);
+      return false;
     }
   }
 
@@ -252,7 +247,6 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
           problem={problem}
           message={messages.product}
           onChange={change}
-          uploading={uploading}
           onBarcode={addBarcode}
           onPhoto={addPhoto}
           onEdit={() => setEditing((all) => ({ ...all, product: true }))}
