@@ -181,10 +181,13 @@ export interface SaveRequest {
   productId: string;
   observedAt: string;
   /** Required for a new product. Always sent together with groupName. */
-  product?: ProductFields & { barcode: string | null; editedFields: string[] };
+  /** The barcodes replace the ones saved before. */
+  product?: ProductFields & { barcodes: string[]; editedFields: string[] };
   groupName?: string;
+  /** Either a known store or the name of a new one. */
   price?: {
-    storeId: string;
+    storeId?: string;
+    newStore?: string;
     regular: number;
     promo?: number;
     promoLabel?: string;

@@ -409,7 +409,8 @@ LEFT JOIN product_ratings r ON r.product_id = c.product_id;
 - **Quantidade:** `base_qty = package_qty × pack_count`. Um pack 6 x 330 ml grava `1980`.
 - **Exibição:** €/L e €/kg são `ppsu × 1000 / 100`; €/un é `ppsu / 100`.
 - **Grupo novo:** digitar "pilhas" na lista cria um grupo sem unidade nem preço. O primeiro produto define a unidade.
-- **Produto novo:** o app sugere um grupo pelas tags ou cria um. Nada é agrupado sem confirmação.
+- **Produto novo:** o app só preenche um grupo que já existe. Um grupo novo é criado pela pessoa, depois de procurar.
+- **Loja nova:** é criada pela pessoa junto com o primeiro preço, em euro. O mesmo nome, escrito de outro jeito, é a mesma loja.
 - **Conflito de código:** se o código já pertence a outro produto, nada é sobrescrito. O caso vai para `data_conflicts` e aparece no Menu.
 - **Preço antigo:** depois de 30 dias, aparece com aviso.
 - **Leitura automática:** só cria uma observação nova se o preço mudou ou se a última já for antiga.

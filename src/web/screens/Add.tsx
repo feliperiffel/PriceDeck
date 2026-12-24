@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Group, LookupProduct, ProductDetail, ProductSummary, ScanResult, Store } from '../../shared/types.ts';
+import { useEffect, useRef, useState } from 'react';
+import type { LookupProduct, ProductDetail, ProductSummary, ScanResult } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
 import { SearchBar } from '../components/SearchBar.tsx';
 import { emptyProduct, withSourceData, type ProductDraft } from '../draft.ts';
 import { t } from '../i18n.ts';
-import { ProductPage } from './ProductPage.tsx';
+import { useLists } from '../lists.ts';
+import { ProductPage } from '../product/ProductPage.tsx';
 import { Status } from './parts.tsx';
 
 export type Opened =
@@ -33,26 +34,10 @@ export interface OpenRequest {
 export function Add({ active, taps, request }: { active: boolean; taps: number; request: OpenRequest | null }) {
   const [opened, setOpened] = useState<{ key: number; product: Opened } | null>(null);
   const [scanRequest, setScanRequest] = useState(0);
-  const [stores, setStores] = useState<Store[]>([]);
-  const [groups, setGroups] = useState<Group[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const lists = useLists(active);
+  const [openFailed, setOpenFailed] = useState(false);
   const unsaved = useRef(false);
   const nextKey = useRef(0);
-
-  const loadLists = useCallback(async () => {
-    try {
-      const [allStores, allGroups] = await Promise.all([api.stores(), api.groups()]);
-      setStores(allStores);
-      setGroups(allGroups);
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (active) void loadLists();
-  }, [active, opened, loadLists]);
 
   function scanAgain() {
     unsaved.current = false;
@@ -74,21 +59,32 @@ export function Add({ active, taps, request }: { active: boolean; taps: number; 
     if (request && (!unsaved.current || window.confirm(t.leaveConfirm))) open(request.product);
   }, [request]);
 
+  async function openSaved(id: string) {
+    if (unsaved.current && !window.confirm(t.leaveConfirm)) return;
+    try {
+      open({ existing: (await api.product(id)).product });
+      setOpenFailed(false);
+    } catch {
+      setOpenFailed(true);
+    }
+  }
+
   return (
     <>
-      {loadFailed && (
+      {lists.failed && (
         <p className="warn">
-          {t.failed} <button type="button" className="link" onClick={loadLists}>{t.retry}</button>
+          {t.failed} <button type="button" className="link" onClick={lists.reload}>{t.retry}</button>
         </p>
       )}
+      <Status message={openFailed ? { text: t.failed, ok: false } : null} />
       {opened ? (
         <ProductPage
           key={opened.key}
           opened={opened.product}
-          stores={stores}
-          groups={groups}
+          active={active}
+          lists={lists}
           unsaved={unsaved}
-          onChanged={loadLists}
+          onProduct={openSaved}
           onLeave={scanAgain}
         />
       ) : (
@@ -96,13 +92,19 @@ export function Add({ active, taps, request }: { active: boolean; taps: number; 
           active={active}
           scanRequest={scanRequest}
           onOpen={open}
+          onSaved={openSaved}
         />
       )}
     </>
   );
 }
 
-function Find({ active, scanRequest, onOpen }: { active: boolean; scanRequest: number; onOpen: (product: Opened) => void }) {
+function Find({ active, scanRequest, onOpen, onSaved }: {
+  active: boolean;
+  scanRequest: number;
+  onOpen: (product: Opened) => void;
+  onSaved: (id: string) => void;
+}) {
   const [text, setText] = useState('');
   const [matches, setMatches] = useState<ProductSummary[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -117,15 +119,6 @@ function Find({ active, scanRequest, onOpen }: { active: boolean; scanRequest: n
       setError(t.failed);
     } finally {
       setStatus(null);
-    }
-  }
-
-  async function openSaved(id: string) {
-    setError(null);
-    try {
-      onOpen({ existing: (await api.product(id)).product });
-    } catch {
-      setError(t.failed);
     }
   }
 
@@ -153,7 +146,7 @@ function Find({ active, scanRequest, onOpen }: { active: boolean; scanRequest: n
           <h3>{matches.length ? t.alreadySaved : t.noMatches}</h3>
           <ul className="cards">
             {matches.map((product) => (
-              <li key={product.id}><ProductCard product={product} onOpen={openSaved} /></li>
+              <li key={product.id}><ProductCard product={product} onOpen={onSaved} /></li>
             ))}
           </ul>
           <button

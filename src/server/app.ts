@@ -120,9 +120,10 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
 
   app.post<{ Body: SaveRequest }>('/api/save', { schema: { body: saveSchema } }, async (request, reply) => {
     const body = request.body;
-    if (body.product && body.product.barcode !== null) {
-      body.product.barcode = normalizeBarcode(body.product.barcode);
-      if (!body.product.barcode) return reply.code(400).send({ error: 'INVALID' });
+    if (body.product) {
+      const barcodes = body.product.barcodes.map(normalizeBarcode);
+      if (barcodes.includes(null)) return reply.code(400).send({ error: 'INVALID' });
+      body.product.barcodes = [...new Set(barcodes as string[])];
     }
     try {
       return catalog.save(body, currentUser(db, request.headers).id);

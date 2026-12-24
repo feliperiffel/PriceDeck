@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatMoney, formatPpsu, formatQuantity } from '../../shared/price.ts';
 import { fold } from '../../shared/text.ts';
-import type { Group, GroupView, PriceEntry, ProductHistory, ProductSummary, RecentItem } from '../../shared/types.ts';
+import type { Group, GroupView, ProductDetail, ProductSummary, RecentItem } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Card, ProductCard } from '../components/ProductCard.tsx';
 import { looksLikeBarcode, SearchBar } from '../components/SearchBar.tsx';
-import { formatDate } from '../format.ts';
-import { locale, t } from '../i18n.ts';
+import { t } from '../i18n.ts';
+import { useLists } from '../lists.ts';
+import { ProductPage, type ProductPageProps } from '../product/ProductPage.tsx';
 import { fromScan, type Opened } from './Add.tsx';
-import { Comparison, Score, Status, Thumb } from './parts.tsx';
+import { Prices, Status } from './parts.tsx';
 
 type Page = { kind: 'product' | 'group'; id: string };
 
@@ -23,24 +23,31 @@ interface Props {
 export function Search({ active, taps, onAdd }: Props) {
   const [pages, setPages] = useState<Page[]>([]);
   const page = pages.at(-1);
+  const lists = useLists(active);
+  const unsaved = useRef(false);
 
-  useEffect(() => setPages([]), [taps]);
+  useEffect(() => {
+    // Something typed and not sent stays on the screen.
+    if (!unsaved.current) setPages([]);
+  }, [taps]);
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, and React would take it as a cleanup.
     window.scrollTo(0, 0);
   }, [page]);
 
-  const open = (kind: Page['kind']) => (id: string) => setPages((all) => [...all, { kind, id }]);
-  const back = () => setPages((all) => all.slice(0, -1));
+  function go(change: (all: Page[]) => Page[]) {
+    if (!unsaved.current || window.confirm(t.leaveConfirm)) setPages(change);
+  }
+  const open = (kind: Page['kind']) => (id: string) => go((all) => [...all, { kind, id }]);
   return (
     <>
       {/* Stays mounted, so going back keeps the search. */}
       <div className="stack" hidden={!!page}>
         <Results active={active && !page} onProduct={open('product')} onGroup={open('group')} onAdd={onAdd} />
       </div>
-      {page && <button type="button" className="link" onClick={back}>← {t.back}</button>}
+      {page && <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>}
       {page?.kind === 'product' && (
-        <ProductDetails key={page.id} id={page.id} active={active} onProduct={open('product')} onGroup={open('group')} onAdd={onAdd} />
+        <ProductDetails key={page.id} id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={open('product')} />
       )}
       {page?.kind === 'group' && <GroupDetails key={page.id} id={page.id} active={active} onProduct={open('product')} />}
     </>
@@ -185,119 +192,21 @@ function Results({ active, onProduct, onGroup, onAdd }: {
   );
 }
 
-function ProductDetails({ id, active, onProduct, onGroup, onAdd }: {
-  id: string;
-  active: boolean;
-  onProduct: (id: string) => void;
-  onGroup: (id: string) => void;
-  onAdd: (product: Opened) => void;
-}) {
-  const [details, setDetails] = useState<ProductHistory | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** Loads a saved product and opens it in the page shared with + Add. */
+function ProductDetails({ id, ...page }: { id: string } & Omit<ProductPageProps, 'opened'>) {
+  const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setDetails(await api.history(id));
-      setError(null);
-    } catch {
-      setError(t.failed);
-    }
+  const load = useCallback(() => {
+    setFailed(false);
+    api.product(id).then((view) => setProduct(view.product), () => setFailed(true));
   }, [id]);
 
-  useEffect(() => {
-    if (active) void load();
-  }, [active, load]);
+  useEffect(load, [load]);
 
-  async function remove(entry: PriceEntry) {
-    const price = `${entry.storeName}, ${formatMoney(entry.promo ?? entry.regular, entry.currency, locale)}, ${formatDate(entry.observedAt)}`;
-    if (!window.confirm(`${t.deletePriceConfirm}\n${price}`)) return;
-    try {
-      await api.deletePrice(entry.id);
-      await load();
-    } catch {
-      setError(t.failed);
-    }
-  }
-
-  const failure = error && (
-    <p className="warn">{error} <button type="button" className="link" onClick={load}>{t.retry}</button></p>
-  );
-  if (!details) return failure || <p className="muted" role="status">{t.loading}</p>;
-
-  const { product, groupPrices, history, ratings } = details;
-  return (
-    <>
-      {failure}
-      <section>
-        <div className="product">
-          <Thumb url={product.imageUrl} />
-          <div>
-            <strong>{product.name}</strong>
-            <span className="muted">{[product.brand, formatQuantity(product.packageQty, product.packCount, product.baseUnit, locale)].filter(Boolean).join(' · ')}</span>
-            {product.barcodes.map((barcode) => <span className="mono muted" key={barcode}>{barcode}</span>)}
-            <Score average={product.avgRating} count={product.ratingCount} />
-          </div>
-        </div>
-        {ratings.length > 0 && (
-          <ul className="entries">
-            {ratings.map((entry) => (
-              <li key={entry.userName + entry.recordedAt} className="price-row">
-                <span>
-                  {entry.userName}
-                  {entry.note && <small className="note">“{entry.note}”</small>}
-                </span>
-                <span className="amounts"><Score average={entry.rating} /></span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <button type="button" className="primary" onClick={() => onAdd({ existing: product })}>{t.addPriceOrRating}</button>
-      </section>
-
-      {product.group && (
-        <Comparison title={product.group.name} prices={groupPrices} productId={product.id} onProduct={onProduct}>
-          <button type="button" className="link" onClick={() => onGroup(product.group!.id)}>{t.seeGroup}</button>
-        </Comparison>
-      )}
-
-      <section>
-        <h3>{t.priceHistory}</h3>
-        {history.length === 0 ? (
-          <p className="muted">{t.noPrices}</p>
-        ) : (
-          <ul className="entries">
-            {history.map((entry) => (
-              <li key={entry.id} className="price-row">
-                <span>
-                  {entry.storeName}
-                  <small className="muted">{[formatDate(entry.observedAt), entry.userName].filter(Boolean).join(' · ')}</small>
-                  <PromoInfo entry={entry} />
-                </span>
-                <span className="amounts mono">
-                  <span>{formatMoney(entry.promo ?? entry.regular, entry.currency, locale)}</span>
-                  <small className="muted">{formatPpsu(entry.ppsu, product.baseUnit, entry.currency, locale)}</small>
-                </span>
-                <button type="button" className="icon" aria-label={`${t.deletePrice}: ${entry.storeName}, ${formatDate(entry.observedAt)}`} onClick={() => remove(entry)}>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
-  );
-}
-
-function PromoInfo({ entry }: { entry: PriceEntry }) {
-  const parts = [
-    entry.promo !== null && `${t.regularPrice} ${formatMoney(entry.regular, entry.currency, locale)}`,
-    entry.promoLabel,
-    entry.requiresLoyalty && t.loyaltyShort,
-    entry.promoEndsAt && `${t.promoEndsAt.toLowerCase()} ${formatDate(entry.promoEndsAt)}`,
-    entry.deposit > 0 && `${t.deposit.toLowerCase()} ${formatMoney(entry.deposit, entry.currency, locale)}`,
-  ].filter(Boolean);
-  return parts.length ? <small className="muted">{parts.join(' · ')}</small> : null;
+  if (product) return <ProductPage opened={{ existing: product }} {...page} />;
+  if (failed) return <p className="warn">{t.failed} <button type="button" className="link" onClick={load}>{t.retry}</button></p>;
+  return <p className="muted" role="status">{t.loading}</p>;
 }
 
 function GroupDetails({ id, active, onProduct }: { id: string; active: boolean; onProduct: (id: string) => void }) {
@@ -317,7 +226,10 @@ function GroupDetails({ id, active, onProduct }: { id: string; active: boolean; 
   if (!group) return <p className="muted" role="status">{t.loading}</p>;
   return (
     <>
-      <Comparison title={group.name} prices={group.prices} onProduct={onProduct} />
+      <section>
+        <h3>{group.name}</h3>
+        <Prices prices={group.prices} onProduct={onProduct} />
+      </section>
       {group.withoutPrice.length > 0 && (
         <section>
           <h3>{t.withoutPrice}</h3>

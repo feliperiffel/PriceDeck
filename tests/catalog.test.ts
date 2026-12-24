@@ -21,7 +21,7 @@ async function setup() {
     const { product, ...rest } = over;
     return {
       opId: randomUUID(), productId: randomUUID(), observedAt: new Date().toISOString(), groupName: 'Suco de laranja', ...rest,
-      product: { name, brand: null, imageUrl: null, baseUnit: 'ml', packageQty: 1000, packCount: 1, soldByWeight: false, tags: [], barcode: null, editedFields: [], ...product },
+      product: { name, brand: null, imageUrl: null, baseUnit: 'ml', packageQty: 1000, packCount: 1, soldByWeight: false, tags: [], barcodes: [], editedFields: [], ...product },
     } as SaveRequest;
   };
   const price = (storeName: string, regular: number, extra = {}) => ({ storeId: store(storeName), regular, requiresLoyalty: false, deposit: 0, ...extra });
@@ -57,16 +57,43 @@ describe('saving', () => {
 
   it('finds a registered barcode without asking any source', async () => {
     const { app, request, save } = await setup();
-    await save(request('Coke', { product: { barcode: COKE } }));
+    await save(request('Coke', { product: { barcodes: [COKE] } }));
     expect((await app.inject(`/api/scan/${COKE}`)).json()).toMatchObject({ existing: { name: 'Coke' }, lookup: null });
   });
 
   it('reports a barcode that belongs to another product and saves nothing', async () => {
     const { request, post, save, count } = await setup();
-    await save(request('Coke', { product: { barcode: COKE } }));
-    const response = await post(request('Pepsi', { product: { barcode: COKE } }));
+    await save(request('Coke', { product: { barcodes: [COKE] } }));
+    const response = await post(request('Pepsi', { product: { barcodes: [COKE] } }));
     expect([response.statusCode, response.json().error]).toEqual([409, 'BARCODE_IN_USE']);
     expect([count('products'), count('data_conflicts')]).toEqual([1, 1]);
+  });
+
+  it('adds and removes barcodes of a product', async () => {
+    const { app, request, post, save } = await setup();
+    const other = '4006381333931';
+    const coke = request('Coke', { product: { barcodes: [COKE] } });
+    await save(coke);
+    const change = (barcodes: string[]) => ({ ...coke, opId: randomUUID(), product: { ...coke.product!, barcodes } });
+    expect((await save(change([COKE, other]))).product.barcodes).toEqual([other, COKE]);
+    expect((await save(change([other]))).product.barcodes).toEqual([other]);
+    expect((await app.inject(`/api/scan/${COKE}`)).json().existing).toBeNull();
+    expect((await post(change(['123']))).json().error).toBe('INVALID');
+  });
+
+  it('creates a store with its first price and reuses it by name', async () => {
+    const { app, request, save, post, count } = await setup();
+    const before = count('sources');
+    const at = (newStore?: string) => ({ ...(newStore && { newStore }), regular: 150, requiresLoyalty: false, deposit: 0 });
+    const first = await save(request('Juice', { price: at(' Dealz ') }));
+    expect(first.groupPrices[0]).toMatchObject({ storeName: 'Dealz', currency: 'EUR' });
+    const second = await save(request('Other juice', { price: at('dealz') }));
+    expect(second.groupPrices.map((entry) => entry.storeName)).toEqual(['Dealz', 'Dealz']);
+    await save(request('Third juice', { price: at('TESCO') }));
+    expect(count('sources')).toBe(before + 1);
+    expect(((await app.inject('/api/stores')).json() as Store[])[0]!.name).toBe('Dealz');
+    expect((await post(request('No store', { price: at() }))).json().error).toBe('INVALID');
+    expect(count('products')).toBe(3);
   });
 
   it('keeps groups with a single unit', async () => {
@@ -187,7 +214,7 @@ describe('searching', () => {
 
   it('keeps what each person looked up, newest first and without repeats', async () => {
     const { app, request, price, save } = await setup();
-    const coke = await save(request('Coke', { product: { barcode: COKE }, price: price('Lidl', 115) }));
+    const coke = await save(request('Coke', { product: { barcodes: [COKE] }, price: price('Lidl', 115) }));
     const juice = await save(request('Juice'));
     const headers = { 'x-remote-user-id': 'felipe' };
     const add = async (payload: object) => (await app.inject({ method: 'POST', url: '/api/recent', payload, headers })).json() as RecentItem[];
@@ -206,7 +233,7 @@ describe('searching', () => {
     const { app, request, save } = await setup();
     const add = (payload: object) => app.inject({ method: 'POST', url: '/api/recent', payload });
     expect((await add({ barcode: COKE })).json()).toEqual([{ product: null, barcode: COKE, name: null, imageUrl: null }]);
-    const coke = await save(request('Coke', { product: { barcode: COKE } }));
+    const coke = await save(request('Coke', { product: { barcodes: [COKE] } }));
     await add({ productId: coke.product.id });
     const items = (await app.inject('/api/recent')).json() as RecentItem[];
     expect(items.map((item) => item.product?.name)).toEqual(['Coke']);

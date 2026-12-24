@@ -41,7 +41,7 @@ main {
   margin: 0 auto;
   padding: 16px 16px calc(96px + env(safe-area-inset-bottom));
 }
-section, form.card {
+section, details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
@@ -123,9 +123,6 @@ a.button { text-decoration: none; }
 .entries .price-row { justify-content: space-between; }
 .price-row .amounts { flex: none; font-size: 1rem; text-align: right; }
 .rating { display: flex; align-items: center; gap: 12px; }
-.rating > div { display: flex; flex: 1; }
-.rating button { flex: 1; min-width: 0; min-height: 48px; padding: 4px; border: 0; background: none; }
-.rating svg { width: 100%; max-width: 34px; }
 .rating input { flex: none; width: 72px !important; text-align: center; }
 .avatar {
   display: grid;
@@ -219,3 +216,34 @@ nav button:not([aria-current]) img { opacity: 0.55; filter: saturate(0.5); }
 .scan-button { border: 2px solid var(--violet); background: var(--surface); }
 .scan-actions .round[aria-pressed='true'] { border-color: var(--mint); background: var(--bg); }
 .with-icon { display: flex; align-items: center; gap: 8px; }
+.panel-title { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: -4px -16px 0; padding: 0 16px 12px; border-bottom: 1px solid var(--line); }
+.panel-title h3 { flex: 1; }
+.panel-title button { min-height: 44px; }
+.with-button { display: flex !important; align-items: flex-end; gap: 10px; }
+.with-button > input, .with-button > .field { flex: 1; min-width: 0; }
+.with-button > button { flex: none; }
+.name { font-size: 1.125rem; line-height: 1.3; }
+.columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.columns > div { display: grid; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.tags > * { padding: 4px 12px; border: 1px solid var(--violet); border-radius: 8px; background: none; color: var(--iris); font: inherit; font-size: 0.875rem; overflow-wrap: anywhere; }
+.tags button { display: block; min-height: 44px; }
+.options { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--iris); border-radius: 10px; background: var(--bg); }
+.options li { padding: 0; }
+.options li.muted { padding: 12px; }
+.options li + li { border-top: 1px solid var(--line); }
+.options button { display: flex; justify-content: space-between; width: 100%; border: 0; border-radius: 0; background: none; font-weight: 500; text-align: left; }
+.options button[aria-selected='true'], .options .create { color: var(--iris); }
+.stars { position: relative; flex: 1; max-width: 240px; padding: 6px 0; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.stars svg { display: block; width: 100%; fill: none; stroke: var(--amber); stroke-width: 1.5; stroke-linejoin: round; pointer-events: none; }
+.stars .filled { position: absolute; inset: 6px 0 auto; fill: var(--amber); }
+.rating { justify-content: space-between; }
+.summary { align-items: center; }
+.summary .about, .summary .side { display: grid; gap: 4px; }
+.row.summary > .about { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row.summary > .side { flex: none; max-width: 45%; text-align: right; }
+summary { min-height: 28px; font: 700 1.0625rem 'Plus Jakarta Sans Variable', sans-serif; cursor: pointer; }
+/* Always there for screen readers, but without taking a gap while empty. */
+[role='status']:empty { position: absolute; }
+details { display: block; }
+details > .entries { margin-top: 12px; }

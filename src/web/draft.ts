@@ -1,3 +1,4 @@
+import { normalizeBarcode } from '../shared/barcode.ts';
 import type { BaseUnit, Quantity } from '../shared/quantity.ts';
 import { parseMoney } from '../shared/price.ts';
 import type { LookupProduct, ProductDetail, ProductFields, SaveRequest } from '../shared/types.ts';
@@ -14,7 +15,9 @@ export type UnitName = keyof typeof UNITS;
 
 /** The product form, as typed. */
 export interface ProductDraft {
-  barcode: string | null;
+  barcodes: string[];
+  /** Typed and not added to the list yet. It is added when saving. */
+  barcodeText: string;
   name: string;
   brand: string;
   imageUrl: string | null;
@@ -22,12 +25,17 @@ export interface ProductDraft {
   unit: UnitName;
   packs: string;
   soldByWeight: boolean;
-  tags: string;
+  tags: string[];
+  /** Typed and not added to the list yet. It is added when saving. */
+  tagText: string;
   groupName: string;
 }
 
 export function emptyProduct(barcode: string | null, name = ''): ProductDraft {
-  return { barcode, name, brand: '', imageUrl: null, amount: '', unit: 'g', packs: '1', soldByWeight: false, tags: '', groupName: '' };
+  return {
+    barcodes: barcode ? [barcode] : [], barcodeText: '', name, brand: '', imageUrl: null, amount: '', unit: 'g', packs: '1',
+    soldByWeight: false, tags: [], tagText: '', groupName: '',
+  };
 }
 
 export function withSourceData(draft: ProductDraft, product: LookupProduct): ProductDraft {
@@ -36,7 +44,7 @@ export function withSourceData(draft: ProductDraft, product: LookupProduct): Pro
     name: draft.name || (product.name ?? ''),
     brand: draft.brand || (product.brand ?? ''),
     imageUrl: draft.imageUrl ?? product.imageUrl ?? null,
-    tags: draft.tags || product.tags.join(', '),
+    tags: draft.tags.length ? draft.tags : product.tags,
     ...(product.quantity && !draft.amount ? quantityFields(product.quantity) : {}),
   };
 }
@@ -44,12 +52,14 @@ export function withSourceData(draft: ProductDraft, product: LookupProduct): Pro
 export function draftOf(product: ProductDetail): ProductDraft {
   return {
     ...quantityFields(product),
-    barcode: product.barcodes[0] ?? null,
+    barcodes: product.barcodes,
+    barcodeText: '',
     name: product.name,
     brand: product.brand ?? '',
     imageUrl: product.imageUrl,
     soldByWeight: product.soldByWeight,
-    tags: product.tags.join(', '),
+    tags: product.tags,
+    tagText: '',
     groupName: product.group?.name ?? '',
   };
 }
@@ -72,13 +82,23 @@ export function readQuantity(draft: ProductDraft): Quantity | null {
   return packageQty > 0 && packCount > 0 ? { baseUnit, packageQty, packCount } : null;
 }
 
-export function splitTags(text: string): string[] {
-  return text.split(',').map((tag) => tag.trim()).filter(Boolean);
+/** The tags in the list and the ones still being typed, separated by commas. */
+export function readTags(draft: ProductDraft): string[] {
+  const typed = draft.tagText.split(',').map((tag) => tag.trim().toLowerCase()).filter(Boolean);
+  return [...new Set([...draft.tags, ...typed])];
 }
 
-export type ProductProblem = 'name' | 'quantity' | 'group';
+/** Null when what is being typed is not a barcode. */
+function readBarcodes(draft: ProductDraft): string[] | null {
+  if (!draft.barcodeText.trim()) return draft.barcodes;
+  const typed = normalizeBarcode(draft.barcodeText);
+  return typed ? [...new Set([...draft.barcodes, typed])] : null;
+}
+
+export type ProductProblem = 'barcode' | 'name' | 'quantity' | 'group';
 
 export function findProductProblem(draft: ProductDraft): ProductProblem | null {
+  if (!readBarcodes(draft)) return 'barcode';
   if (!draft.name.trim()) return 'name';
   if (!readQuantity(draft)) return 'quantity';
   return draft.groupName.trim() ? null : 'group';
@@ -91,14 +111,14 @@ export function toProduct(draft: ProductDraft, initial: ProductDraft): Pick<Save
     imageUrl: from.imageUrl,
     ...(readQuantity(from) ?? { baseUnit: 'un', packageQty: 0, packCount: 0 }),
     soldByWeight: from.soldByWeight,
-    tags: splitTags(from.tags),
+    tags: readTags(from),
   });
   const product = fields(draft);
   const before = fields(initial);
   const editedFields = (Object.keys(product) as (keyof ProductFields)[]).filter(
     (key) => JSON.stringify(product[key]) !== JSON.stringify(before[key]),
   );
-  return { groupName: draft.groupName.trim(), product: { ...product, barcode: draft.barcode, editedFields } };
+  return { groupName: draft.groupName.trim(), product: { ...product, barcodes: readBarcodes(draft) ?? [], editedFields } };
 }
 
 /** The price form, as typed. */
@@ -115,10 +135,10 @@ export const EMPTY_PRICE: PriceDraft = { regular: '', promo: '', promoLabel: '',
 
 export type PriceProblem = 'regular' | 'store' | 'promo' | 'deposit';
 
-export function findPriceProblem(draft: PriceDraft, storeId: string): PriceProblem | null {
+export function findPriceProblem(draft: PriceDraft, storeName: string): PriceProblem | null {
   const regular = parseMoney(draft.regular);
   if (!regular) return 'regular';
-  if (!storeId) return 'store';
+  if (!storeName) return 'store';
   if (draft.promo.trim()) {
     const promo = parseMoney(draft.promo);
     if (!promo || promo > regular) return 'promo';
@@ -126,10 +146,10 @@ export function findPriceProblem(draft: PriceDraft, storeId: string): PriceProbl
   return draft.deposit.trim() && parseMoney(draft.deposit) === null ? 'deposit' : null;
 }
 
-export function toPrice(draft: PriceDraft, storeId: string): NonNullable<SaveRequest['price']> {
+export function toPrice(draft: PriceDraft, store: { storeId: string } | { newStore: string }): NonNullable<SaveRequest['price']> {
   const promo = parseMoney(draft.promo);
   return {
-    storeId,
+    ...store,
     regular: parseMoney(draft.regular)!,
     deposit: parseMoney(draft.deposit) ?? 0,
     requiresLoyalty: promo !== null && draft.requiresLoyalty,

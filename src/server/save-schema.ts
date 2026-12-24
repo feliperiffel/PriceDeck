@@ -16,7 +16,7 @@ export const saveSchema = {
     product: {
       type: 'object',
       additionalProperties: false,
-      required: ['name', 'brand', 'imageUrl', 'baseUnit', 'packageQty', 'packCount', 'soldByWeight', 'tags', 'barcode', 'editedFields'],
+      required: ['name', 'brand', 'imageUrl', 'baseUnit', 'packageQty', 'packCount', 'soldByWeight', 'tags', 'barcodes', 'editedFields'],
       properties: {
         name: label,
         brand: { type: 'string', nullable: true, maxLength: 200 },
@@ -26,16 +26,17 @@ export const saveSchema = {
         packCount: { type: 'integer', minimum: 1, maximum: 1000 },
         soldByWeight: { type: 'boolean' },
         tags: { type: 'array', maxItems: 40, items: { type: 'string', maxLength: 100 } },
-        barcode: { type: 'string', nullable: true, maxLength: 32 },
+        barcodes: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 32 } },
         editedFields: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 40 } },
       },
     },
     price: {
       type: 'object',
       additionalProperties: false,
-      required: ['storeId', 'regular', 'requiresLoyalty', 'deposit'],
+      required: ['regular', 'requiresLoyalty', 'deposit'],
       properties: {
         storeId: { type: 'string', maxLength: 40 },
+        newStore: { ...label, maxLength: 60 },
         regular: { ...cents, minimum: 1 },
         promo: cents,
         promoLabel: { type: 'string', maxLength: 200 },

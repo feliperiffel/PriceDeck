@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.4
+
+- One product page for Search and + Add, made of the same four cards: product, group, price and rating.
+- Prices and ratings can be added right from Search.
+- Groups and stores are searched first, and created only when they do not exist. A store that was
+  not on the list, such as one you visit for the first time, is saved with its price.
+- Stars work as a slider: touch one to choose it, and slide without letting go to adjust by 0.1.
+- A product can have several barcodes, which can be added and removed.
+- Tags are added and removed one by one.
+
 ## 0.3.3
 
 - New logo and icons.

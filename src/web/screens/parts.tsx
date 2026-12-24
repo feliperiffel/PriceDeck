@@ -46,48 +46,42 @@ export function PriceDate({ date, onlyOld }: { date: string; onlyOld?: boolean }
 }
 
 /** Prices of a group, best first. */
-export function Comparison({ title, prices, productId, onProduct, children }: {
-  title: string;
+export function Prices({ prices, productId, onProduct }: {
   prices: PriceView[];
   /** The product on the screen, shown in bold. */
   productId?: string;
-  onProduct?: (id: string) => void;
-  children?: ReactNode;
+  onProduct: (id: string) => void;
 }) {
+  if (prices.length === 0) return <p className="muted">{t.noPrices}</p>;
   return (
-    <section>
-      <h3>{title}</h3>
-      {prices.length === 0 && <p className="muted">{t.noPrices}</p>}
-      <ul className="entries">
-        {prices.map((entry, index) => {
-          const row = (
-            <>
-              <span>
-                {entry.productId === productId ? <strong>{entry.productName}</strong> : entry.productName}
-                <small className="muted">
-                  {entry.storeName}{entry.needsLoyalty && ` · ${t.loyaltyShort}`} · <PriceDate date={entry.observedAt} />
-                </small>
-                <Score average={entry.avgRating} count={entry.ratingCount} />
-              </span>
-              <span className="amounts mono">
-                <span className={index === 0 ? 'good' : undefined}>{formatPpsu(entry.ppsu, entry.baseUnit, entry.currency, locale)}</span>
-                <small className="muted">{formatMoney(entry.price, entry.currency, locale)}</small>
-              </span>
-            </>
-          );
-          const opens = onProduct && entry.productId !== productId;
-          return (
-            <li key={`${entry.productId}-${entry.storeId}`}>
-              {opens ? (
-                <button type="button" className="row price-row" onClick={() => onProduct(entry.productId)}>{row}</button>
-              ) : (
-                <div className="row price-row">{row}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {children}
-    </section>
+    <ul className="entries">
+      {prices.map((entry, index) => {
+        const row = (
+          <>
+            <span>
+              {entry.productId === productId ? <strong>{entry.productName}</strong> : entry.productName}
+              <small className="muted">
+                {entry.storeName}{entry.needsLoyalty && ` · ${t.loyaltyShort}`} · <PriceDate date={entry.observedAt} />
+              </small>
+              <Score average={entry.avgRating} count={entry.ratingCount} />
+            </span>
+            <span className="amounts mono">
+              <span className={index === 0 ? 'good' : undefined}>{formatPpsu(entry.ppsu, entry.baseUnit, entry.currency, locale)}</span>
+              <small className="muted">{formatMoney(entry.price, entry.currency, locale)}</small>
+            </span>
+          </>
+        );
+        const opens = entry.productId !== productId;
+        return (
+          <li key={`${entry.productId}-${entry.storeId}`}>
+            {opens ? (
+              <button type="button" className="row price-row" onClick={() => onProduct(entry.productId)}>{row}</button>
+            ) : (
+              <div className="row price-row">{row}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

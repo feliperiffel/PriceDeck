@@ -16,6 +16,7 @@ export class CatalogError extends Error {
 
 type SavedProduct = NonNullable<SaveRequest['product']>;
 
+const NEW_STORE_CURRENCY = 'EUR';
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export class CatalogService {
@@ -25,9 +26,15 @@ export class CatalogService {
     this.db = db;
   }
 
+  /** The stores with the most prices come first. */
   stores(): Store[] {
     return this.db
-      .prepare('SELECT id, name, currency FROM sources WHERE is_store = 1 AND is_active = 1 ORDER BY name')
+      .prepare(
+        `SELECT s.id, s.name, s.currency FROM sources s
+         LEFT JOIN price_observations o ON o.source_id = s.id AND o.voided_at IS NULL
+         WHERE s.is_store = 1 AND s.is_active = 1
+         GROUP BY s.id ORDER BY count(o.id) DESC, s.name`,
+      )
       .all() as unknown as Store[];
   }
 
@@ -296,7 +303,7 @@ export class CatalogService {
     this.db.prepare('DELETE FROM product_group_members WHERE product_id = ?').run(productId);
 
     this.writeProduct(productId, product, now);
-    if (product.barcode) this.addBarcode(productId, product.barcode);
+    this.writeBarcodes(productId, product.barcodes);
     this.writeTags(productId, product.tags);
     const groupId = this.joinGroup(productId, groupName, product.baseUnit, now);
     if (previousGroup && previousGroup.group_id !== groupId) this.dropGroupIfUnused(previousGroup.group_id);
@@ -320,6 +327,16 @@ export class CatalogService {
         id, product.name.trim(), product.brand?.trim() || null, product.imageUrl, product.baseUnit, product.packageQty,
         product.packCount, product.soldByWeight ? 1 : 0, lockedFields, now, now,
       );
+  }
+
+  private writeBarcodes(productId: string, barcodes: string[]): void {
+    this.db
+      .prepare(
+        `DELETE FROM product_identifiers
+         WHERE product_id = ? AND type = 'BARCODE' AND value NOT IN (SELECT value FROM json_each(?))`,
+      )
+      .run(productId, JSON.stringify(barcodes));
+    for (const barcode of barcodes) this.addBarcode(productId, barcode);
   }
 
   private addBarcode(productId: string, barcode: string): void {
@@ -377,9 +394,7 @@ export class CatalogService {
 
   private addPrice(request: SaveRequest, userId: string, observedAt: string): void {
     const price = request.price!;
-    const store = this.db
-      .prepare('SELECT currency FROM sources WHERE id = ? AND is_store = 1')
-      .get(price.storeId) as { currency: string } | undefined;
+    const store = this.priceStore(price);
     if (!store) throw new CatalogError('INVALID', 'Unknown store');
     if (price.promo !== undefined && price.promo > price.regular) throw new CatalogError('INVALID', 'Promotion above regular price');
     const hasPromo = price.promo !== undefined;
@@ -393,10 +408,30 @@ export class CatalogService {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUAL', ?)`,
       )
       .run(
-        randomUUID(), request.productId, price.storeId, userId, store.currency, price.regular, price.promo ?? null,
+        randomUUID(), request.productId, store.id, userId, store.currency, price.regular, price.promo ?? null,
         price.promoLabel?.trim() || null, hasPromo ? (price.promoEndsAt ?? null) : null, hasPromo && price.requiresLoyalty ? 1 : 0,
         price.deposit, quantity, observedAt,
       );
+  }
+
+  /** A name that is already in use, even written differently, is the same store. */
+  private priceStore({ storeId, newStore }: NonNullable<SaveRequest['price']>): { id: string; currency: string } | undefined {
+    const find = (where: string, value: string) =>
+      this.db.prepare(`SELECT id, currency FROM sources WHERE is_store = 1 AND ${where}`).get(value) as
+        | { id: string; currency: string }
+        | undefined;
+    if (storeId) return find('id = ?', storeId);
+    if (!newStore) return undefined;
+    const existing = find('fold(name) = ?', fold(newStore));
+    if (existing) {
+      this.db.prepare('UPDATE sources SET is_active = 1 WHERE id = ?').run(existing.id);
+      return existing;
+    }
+    const store = { id: randomUUID(), currency: NEW_STORE_CURRENCY };
+    this.db
+      .prepare('INSERT INTO sources (id, slug, name, is_store, currency) VALUES (?, ?, ?, 1, ?)')
+      .run(store.id, `store-${store.id}`, newStore.trim(), store.currency);
+    return store;
   }
 
   private logConflict(request: SaveRequest): void {
@@ -405,7 +440,7 @@ export class CatalogService {
       .run(
         randomUUID(),
         'BARCODE_IN_USE',
-        JSON.stringify({ barcode: request.product?.barcode, name: request.product?.name }),
+        JSON.stringify({ barcodes: request.product?.barcodes, name: request.product?.name }),
         new Date().toISOString(),
       );
   }

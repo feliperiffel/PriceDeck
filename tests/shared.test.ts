@@ -1,3 +1,4 @@
+import { emptyProduct, findProductProblem, toProduct } from '../src/web/draft.ts';
 import { describe, expect, it } from 'vitest';
 import { normalizeBarcode } from '../src/shared/barcode.ts';
 import { parseQuantity } from '../src/shared/quantity.ts';
@@ -35,4 +36,18 @@ describe('parseQuantity', () => {
 
   it.each([undefined, null, '', 'family size', '0 g', '500', '5 grapes'])('ignores %s', (text) =>
     expect(parseQuantity(text)).toBeNull());
+});
+
+describe('product form', () => {
+  const draft = { ...emptyProduct('5449000000996', 'Coke'), amount: '330', unit: 'ml' as const, groupName: 'Cola', tags: ['cola'] };
+
+  it('includes the tag and the barcode that were typed and not added', () => {
+    const { product } = toProduct({ ...draft, tagText: 'Zero, cola', barcodeText: '4006381333931' }, draft);
+    expect(product).toMatchObject({ tags: ['cola', 'zero'], barcodes: ['5449000000996', '4006381333931'], packageQty: 330 });
+  });
+
+  it('refuses a wrong barcode instead of ignoring it', () => {
+    expect(findProductProblem(draft)).toBeNull();
+    expect(findProductProblem({ ...draft, barcodeText: '123' })).toBe('barcode');
+  });
 });
