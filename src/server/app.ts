@@ -5,6 +5,7 @@ import type { CaptureMethod, DiagnosticEntry, Me, SaveRequest, ScanResult } from
 import { CatalogError, CatalogService } from './catalog.ts';
 import type { Db } from './db.ts';
 import type { LookupService } from './lookup.ts';
+import { RecentService } from './recent.ts';
 import { saveSchema } from './save-schema.ts';
 import { currentUser } from './users.ts';
 import { VERSION } from './version.ts';
@@ -58,6 +59,37 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
     const result: ScanResult = { barcode, existing, lookup: existing ? null : await lookup.lookup(barcode) };
     return result;
   });
+
+  const recent = new RecentService(db, catalog);
+
+  app.get('/api/recent', async (request) => recent.list(currentUser(db, request.headers).id));
+
+  app.post<{ Body: { barcode?: string; productId?: string } }>(
+    '/api/recent',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          properties: { barcode: { type: 'string', maxLength: 32 }, productId: { type: 'string', maxLength: 64 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const userId = currentUser(db, request.headers).id;
+      const { productId } = request.body;
+      if (productId) {
+        if (!catalog.product(productId, userId)) return reply.code(404).send({ error: 'NOT_FOUND' });
+        recent.addProduct(userId, productId);
+      } else {
+        const barcode = normalizeBarcode(request.body.barcode ?? '');
+        if (!barcode) return reply.code(400).send({ error: 'INVALID_BARCODE' });
+        const existing = catalog.findByBarcode(barcode, userId);
+        if (existing) recent.addProduct(userId, existing.id);
+        else recent.addUnknown(userId, barcode, await lookup.lookup(barcode));
+      }
+      return recent.list(userId);
+    },
+  );
 
   app.get('/api/stores', async () => catalog.stores());
   app.get('/api/groups', async () => catalog.groups());

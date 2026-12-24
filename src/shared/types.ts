@@ -114,6 +114,11 @@ export interface ProductSummary {
   best: PriceView | null;
 }
 
+/** Something the person looked up. An unregistered barcode has no product, only what the sources said. */
+export type RecentItem =
+  | { product: ProductSummary }
+  | { product: null; barcode: string; name: string | null; imageUrl: string | null };
+
 export interface PriceEntry {
   id: string;
   storeName: string;

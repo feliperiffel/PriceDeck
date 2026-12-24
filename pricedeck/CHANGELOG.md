@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1
+
+- Search: scanning a product no longer leaves the screen. It goes to the top of Recent, with the
+  older ones below. Tap a card to open the product.
+- Recent now holds what each person looked up. It starts empty.
+- The camera opens in a small popup, the same on every screen, with photo and light buttons.
+- Simpler product cards, the same in Search and + Add.
+
 ## 0.3.0
 
 - New Search screen: find products and groups by name, tag or barcode, with the best price,

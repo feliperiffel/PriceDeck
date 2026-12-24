@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CaptureMethod, DiagnosticEntry, LookupProduct, LookupResult, Me } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { t } from '../i18n.ts';
-import { describeScan, hasLiveCamera, Scanner } from '../Scanner.tsx';
+import { describeScan, hasLiveCamera, ScanButton } from '../components/ScanButton.tsx';
 import type { ScanStats } from '../scanner.ts';
 
 /** Shows what works on this phone and how many products the sources know. */
@@ -71,7 +71,7 @@ export function SetupCheck({ active, me }: { active: boolean; me: Me | null }) {
           <dd>{hasLiveCamera ? t.yes : t.no}</dd>
         </dl>
         {!hasLiveCamera && <p className="muted">{t.cameraNeedsHttps}</p>}
-        <Scanner
+        <ScanButton
           active={active}
           showDetails
           onBarcode={check}

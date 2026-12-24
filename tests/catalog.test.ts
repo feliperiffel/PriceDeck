@@ -5,7 +5,7 @@ import { openDb } from '../src/server/db.ts';
 import { LookupService } from '../src/server/lookup.ts';
 import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
 import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
-import type { Group, GroupView, ProductHistory, ProductSummary, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
+import type { Group, GroupView, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
 
 const COKE = '5449000000996';
 
@@ -183,6 +183,35 @@ describe('searching', () => {
 
     await save(only({ price: price('Lidl', 116, {}), observedAt: new Date(Date.now() + 1000).toISOString() }));
     expect(((await app.inject('/api/products')).json() as ProductSummary[])[0]!.name).toBe('Juice');
+  });
+
+  it('keeps what each person looked up, newest first and without repeats', async () => {
+    const { app, request, price, save } = await setup();
+    const coke = await save(request('Coke', { product: { barcode: COKE }, price: price('Lidl', 115) }));
+    const juice = await save(request('Juice'));
+    const headers = { 'x-remote-user-id': 'felipe' };
+    const add = async (payload: object) => (await app.inject({ method: 'POST', url: '/api/recent', payload, headers })).json() as RecentItem[];
+    const names = (items: RecentItem[]) => items.map((item) => (item.product ? item.product.name : item.barcode));
+
+    expect((await app.inject({ url: '/api/recent', headers })).json()).toEqual([]);
+    expect(names(await add({ barcode: COKE }))).toEqual(['Coke']);
+    expect(names(await add({ productId: juice.product.id }))).toEqual(['Juice', 'Coke']);
+    const items = await add({ productId: coke.product.id });
+    expect(names(items)).toEqual(['Coke', 'Juice']);
+    expect(items[0]!.product?.best).toMatchObject({ storeName: 'Lidl', price: 115 });
+    expect((await app.inject({ url: '/api/recent', headers: { 'x-remote-user-id': 'other' } })).json()).toEqual([]);
+  });
+
+  it('turns an unknown barcode into its product once it is registered', async () => {
+    const { app, request, save } = await setup();
+    const add = (payload: object) => app.inject({ method: 'POST', url: '/api/recent', payload });
+    expect((await add({ barcode: COKE })).json()).toEqual([{ product: null, barcode: COKE, name: null, imageUrl: null }]);
+    const coke = await save(request('Coke', { product: { barcode: COKE } }));
+    await add({ productId: coke.product.id });
+    const items = (await app.inject('/api/recent')).json() as RecentItem[];
+    expect(items.map((item) => item.product?.name)).toEqual(['Coke']);
+    expect((await add({ barcode: '123' })).statusCode).toBe(400);
+    expect((await add({ productId: 'missing' })).statusCode).toBe(404);
   });
 
   it('lists the group with and without prices', async () => {

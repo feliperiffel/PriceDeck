@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { normalizeBarcode } from '../../shared/barcode.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatMoney, formatPpsu, formatQuantity } from '../../shared/price.ts';
 import { fold } from '../../shared/text.ts';
-import type { Group, GroupView, PriceEntry, ProductHistory, ProductSummary, ScanResult } from '../../shared/types.ts';
+import type { Group, GroupView, PriceEntry, ProductHistory, ProductSummary, RecentItem } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { Card, ProductCard } from '../components/ProductCard.tsx';
+import { looksLikeBarcode, SearchBar } from '../components/SearchBar.tsx';
 import { formatDate } from '../format.ts';
 import { locale, t } from '../i18n.ts';
-import { Scanner } from '../Scanner.tsx';
 import { fromScan, type Opened } from './Add.tsx';
-import { Comparison, PriceDate, Score, Status, Thumb } from './parts.tsx';
+import { Comparison, Score, Status, Thumb } from './parts.tsx';
 
 type Page = { kind: 'product' | 'group'; id: string };
 
@@ -48,6 +48,7 @@ export function Search({ active, taps, onAdd }: Props) {
 
 const TYPING_PAUSE_MS = 250;
 
+/** Looking something up never leaves this screen: it goes to the top of the recent list. */
 function Results({ active, onProduct, onGroup, onAdd }: {
   active: boolean;
   onProduct: (id: string) => void;
@@ -55,166 +56,131 @@ function Results({ active, onProduct, onGroup, onAdd }: {
   onAdd: (product: Opened | null) => void;
 }) {
   const [text, setText] = useState('');
-  const [products, setProducts] = useState<ProductSummary[] | null>(null);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [scanning, setScanning] = useState(false);
-  const [scanRequest, setScanRequest] = useState(0);
-  const [unknown, setUnknown] = useState<ScanResult | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<RecentItem[] | null>(null);
+  const [found, setFound] = useState<{ query: string; products: ProductSummary[]; groups: Group[] } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
   const latest = useRef(0);
+  const latestRecent = useRef(0);
   const query = text.trim();
-  const isCode = /^[\d\s-]{6,}$/.test(query);
+  const isCode = looksLikeBarcode(query);
 
   const search = useCallback(async () => {
+    if (!query) return;
     const request = ++latest.current;
     try {
-      const [found, allGroups] = await Promise.all([api.search(query), api.groups()]);
+      const [products, groups] = await Promise.all([api.search(query), api.groups()]);
       // An older answer may arrive after a newer one.
       if (request !== latest.current) return;
-      setProducts(found);
-      setGroups(allGroups);
-      setError(null);
+      setFound({ query, products, groups });
+      setFailed(false);
     } catch {
-      if (request === latest.current) setError(t.failed);
+      if (request === latest.current) setFailed(true);
     }
   }, [query]);
 
+  /** Returns false when it failed. An older answer never replaces a newer one. */
+  const updateRecent = useCallback(async (answer: Promise<RecentItem[]>) => {
+    const request = ++latestRecent.current;
+    try {
+      const items = await answer;
+      if (request === latestRecent.current) setRecent(items);
+      setFailed(false);
+      return true;
+    } catch {
+      setFailed(true);
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
-    if (!active || isCode) return;
-    const timer = setTimeout(search, query ? TYPING_PAUSE_MS : 0);
+    if (active) void updateRecent(api.recent());
+  }, [active, updateRecent]);
+
+  useEffect(() => {
+    if (!active || isCode || !query) return;
+    const timer = setTimeout(search, TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
   }, [active, isCode, query, search]);
 
-  useEffect(() => {
-    if (!active) setScanning(false);
-  }, [active]);
-
   async function findBarcode(barcode: string) {
-    setScanning(false);
-    setUnknown(null);
-    setError(null);
-    setStatus(t.searching);
+    setSearching(true);
+    if (await updateRecent(api.addRecent({ barcode }))) {
+      setText('');
+      window.scrollTo(0, 0);
+    }
+    setSearching(false);
+  }
+
+  function openFound(id: string) {
+    void updateRecent(api.addRecent({ productId: id }));
+    onProduct(id);
+  }
+
+  async function register(barcode: string) {
     try {
-      const result = await api.scan(barcode);
-      if (result.existing) onProduct(result.existing.id);
-      else setUnknown(result);
+      onAdd(fromScan(await api.scan(barcode)));
     } catch {
-      setError(t.failed);
-    } finally {
-      setStatus(null);
+      setFailed(true);
     }
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    const barcode = normalizeBarcode(query);
-    if (barcode) return void findBarcode(barcode);
-    if (isCode) return setError(t.invalid);
-    void search();
-  }
-
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const matchingGroups = words.length ? groups.filter((group) => words.every((word) => fold(group.name).includes(word))).slice(0, 8) : [];
+  const groups = found?.groups.filter((group) => words.every((word) => fold(group.name).includes(word))).slice(0, 8) ?? [];
+  const showResults = !!query && !isCode;
 
   return (
     <>
-      <form className="search-bar" onSubmit={submit} role="search">
-        <input
-          type="search"
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            setError(null);
-            setUnknown(null);
-          }}
-          autoComplete="off"
-          enterKeyHint="search"
-          aria-label={t.searchPlaceholder}
-          placeholder={t.searchPlaceholder}
-        />
-        <button
-          type="button"
-          className="primary"
-          aria-label={t.scanBarcode}
-          aria-pressed={scanning}
-          onClick={() => {
-            setUnknown(null);
-            setScanning(!scanning);
-            if (!scanning) setScanRequest((count) => count + 1);
-          }}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.300 8v8M13.700 8v8M17 8v8" />
-          </svg>
-        </button>
-      </form>
-      {scanning && (
-        <section>
-          <Scanner active={active} startRequest={scanRequest} onBarcode={findBarcode} />
-        </section>
-      )}
-      {status && <p className="muted" role="status">{status}</p>}
-      <Status message={error ? { text: error, ok: false } : null} />
-      {unknown && (
-        <section>
-          <h3>{unknown.lookup?.product?.name ?? t.notFound}</h3>
-          <p className="muted">{t.notRegistered} <span className="mono">{unknown.barcode}</span></p>
-          <button type="button" className="primary" onClick={() => onAdd(fromScan(unknown))}>{t.addProduct}</button>
-        </section>
-      )}
-      {matchingGroups.length > 0 && (
-        <div className="chips" role="group" aria-label={t.groups}>
-          {matchingGroups.map((group) => (
-            <button type="button" key={group.id} onClick={() => onGroup(group.id)}>{group.name} <span className="muted">{group.productCount}</span></button>
-          ))}
-        </div>
-      )}
-      {products && !isCode && !unknown && (
+      <SearchBar text={text} onText={setText} onSearch={search} onBarcode={findBarcode} active={active} />
+      {searching && <p className="muted" role="status">{t.searching}</p>}
+      <Status message={failed ? { text: t.failed, ok: false } : null} />
+      {showResults ? found && (
         <>
-          {!query && products.length > 0 && <h3>{t.recent}</h3>}
+          {groups.length > 0 && (
+            <div className="chips" role="group" aria-label={t.groups}>
+              {groups.map((group) => (
+                <button type="button" key={group.id} onClick={() => onGroup(group.id)}>{group.name} <span className="muted">{group.productCount}</span></button>
+              ))}
+            </div>
+          )}
           <ul className="cards">
-            {products.map((product) => (
-              <li key={product.id}><ProductCard product={product} onOpen={onProduct} /></li>
+            {found.products.map((product) => (
+              <li key={product.id}><ProductCard product={product} onOpen={openFound} /></li>
             ))}
           </ul>
-          {products.length === 0 && matchingGroups.length === 0 && (
+          {found.query === query && found.products.length === 0 && groups.length === 0 && (
             <section>
-              <p className="muted">{query ? t.noMatches : t.noProducts}</p>
+              <p className="muted">{t.noMatches}</p>
               <button type="button" className="primary" onClick={() => onAdd(null)}>{t.addProduct}</button>
             </section>
           )}
         </>
+      ) : (
+        <>
+          <h3>{t.recent}</h3>
+          {recent?.length === 0 && <p className="muted">{t.noRecent}</p>}
+          <ul className="cards">
+            {recent?.map((item) => (
+              <li key={item.product ? item.product.id : item.barcode}>
+                {item.product ? (
+                  <ProductCard product={item.product} onOpen={onProduct} />
+                ) : (
+                  <Card
+                    imageUrl={item.imageUrl}
+                    title={item.name ?? t.notFound}
+                    side={<span className="store group-name">{t.tabs.add}</span>}
+                    onOpen={() => register(item.barcode)}
+                  >
+                    <small className="mono muted">{item.barcode}</small>
+                    <small className="muted">{t.notRegistered}</small>
+                  </Card>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </>
-  );
-}
-
-function ProductCard({ product, onOpen }: { product: ProductSummary; onOpen: (id: string) => void }) {
-  const { best } = product;
-  return (
-    <button type="button" className="product-card" onClick={() => onOpen(product.id)}>
-      <Thumb url={product.imageUrl} />
-      <span className="about">
-        <strong>{product.name}</strong>
-        <small className="muted">
-          {[formatQuantity(product.packageQty, product.packCount, product.baseUnit, locale), product.groupName].filter(Boolean).join(' · ')}
-        </small>
-        <Score average={product.avgRating} count={product.ratingCount} />
-        {product.note && <small className="note">“{product.note}”</small>}
-      </span>
-      {best && (
-        <span className="best">
-          <span className="store">{best.storeName}</span>
-          <strong>{formatMoney(best.price, best.currency, locale)}</strong>
-          <span className="good mono">{formatPpsu(best.ppsu, best.baseUnit, best.currency, locale)}</span>
-          <small className="muted">
-            {best.needsLoyalty && <>{t.loyaltyShort}<br /></>}
-            <PriceDate date={best.observedAt} onlyOld />
-          </small>
-        </span>
-      )}
-    </button>
   );
 }
 

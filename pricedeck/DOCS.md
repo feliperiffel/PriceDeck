@@ -13,8 +13,9 @@ Experimental. This version registers products and compares prices. The shopping 
 
 ## Search
 
-Type a name, group, tag or barcode, or scan it. Open a product to see its ratings, the comparison
-with its group and the price history, where a wrong price can be deleted.
+Type a name, group, tag or barcode, or scan it. What you scan goes to the top of **Recent**, so you
+can look up several products in a row. Tap a card to see its ratings, the comparison with its group
+and the price history, where a wrong price can be deleted.
 
 The live camera needs an HTTPS address. On other connections PriceDeck uses photos.
 

@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { normalizeBarcode } from '../../shared/barcode.ts';
-import { formatQuantity } from '../../shared/price.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Group, LookupProduct, ProductDetail, ProductSummary, ScanResult, Store } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { ProductCard } from '../components/ProductCard.tsx';
+import { SearchBar } from '../components/SearchBar.tsx';
 import { emptyProduct, withSourceData, type ProductDraft } from '../draft.ts';
-import { locale, t } from '../i18n.ts';
-import { Scanner } from '../Scanner.tsx';
+import { t } from '../i18n.ts';
 import { ProductPage } from './ProductPage.tsx';
-import { Status, Thumb } from './parts.tsx';
+import { Status } from './parts.tsx';
 
 export type Opened =
   | { existing: ProductDetail }
@@ -130,14 +129,9 @@ function Find({ active, scanRequest, onOpen }: { active: boolean; scanRequest: n
     }
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const query = text.trim();
+  async function search(query: string) {
     if (!query) return;
     setMatches(null);
-    const barcode = normalizeBarcode(query);
-    if (barcode) return findBarcode(barcode);
-    if (/^[\d\s-]{6,}$/.test(query)) return setError(t.invalid);
     setError(null);
     setStatus(t.searching);
     try {
@@ -151,40 +145,15 @@ function Find({ active, scanRequest, onOpen }: { active: boolean; scanRequest: n
 
   return (
     <>
-      <section>
-        <Scanner active={active} startRequest={scanRequest} onBarcode={findBarcode} />
-        <form className="actions" onSubmit={submit}>
-          <input
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            autoComplete="off"
-            enterKeyHint="search"
-            aria-label={t.codeOrName}
-            placeholder={t.codeOrName}
-          />
-          <button>{t.find}</button>
-        </form>
-        {status && <p className="muted" role="status">{status}</p>}
-        <Status message={error ? { text: error, ok: false } : null} />
-      </section>
+      <SearchBar text={text} onText={setText} onSearch={search} onBarcode={findBarcode} active={active} startRequest={scanRequest} />
+      {status ? <p className="muted" role="status">{status}</p> : !matches && !error && <p className="muted">{t.addHint}</p>}
+      <Status message={error ? { text: error, ok: false } : null} />
       {matches && (
-        <section>
+        <>
           <h3>{matches.length ? t.alreadySaved : t.noMatches}</h3>
-          <ul className="entries">
+          <ul className="cards">
             {matches.map((product) => (
-              <li key={product.id}>
-                <button type="button" className="row" onClick={() => openSaved(product.id)}>
-                  <Thumb url={product.imageUrl} />
-                  <span>
-                    <strong>{product.name}</strong>
-                    <small className="muted">
-                      {[product.brand, formatQuantity(product.packageQty, product.packCount, product.baseUnit, locale), product.groupName]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                  </span>
-                </button>
-              </li>
+              <li key={product.id}><ProductCard product={product} onOpen={openSaved} /></li>
             ))}
           </ul>
           <button
@@ -193,7 +162,7 @@ function Find({ active, scanRequest, onOpen }: { active: boolean; scanRequest: n
           >
             {t.createNew} “{text.trim()}”
           </button>
-        </section>
+        </>
       )}
     </>
   );

@@ -1,6 +1,6 @@
 import type {
-  CaptureMethod, DiagnosticEntry, Group, GroupView, LookupResult, Me, ProductHistory, ProductSummary, ProductView, SaveRequest,
-  ScanResult, Store,
+  CaptureMethod, DiagnosticEntry, Group, GroupView, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
+  SaveRequest, ScanResult, Store,
 } from '../shared/types.ts';
 
 /** code is the error sent by the server, or null when it could not be reached. */
@@ -41,6 +41,8 @@ export const api = {
   groups: () => call<Group[]>('groups'),
   scan: (barcode: string) => call<ScanResult>(`scan/${barcode}`),
   search: (text: string) => call<ProductSummary[]>(`products?q=${encodeURIComponent(text)}`),
+  recent: () => call<RecentItem[]>('recent'),
+  addRecent: (item: { barcode: string } | { productId: string }) => post<RecentItem[]>('recent', item),
   history: (id: string) => call<ProductHistory>(`products/${id}/history`),
   group: (id: string) => call<GroupView>(`groups/${id}`),
   deletePrice: (id: string) => call<void>(`prices/${id}`, { method: 'DELETE' }),

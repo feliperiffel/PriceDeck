@@ -56,8 +56,27 @@ export class CatalogService {
   }
 
   /** Every word must appear in the name, brand, group or tags. Without words, the latest activity comes first. */
-  search(query: string, limit = 50): ProductSummary[] {
+  search(query: string): ProductSummary[] {
     const words = fold(query).split(/\s+/).filter(Boolean).slice(0, 8);
+    const latestActivity = `max(p.updated_at,
+      coalesce((SELECT max(observed_at) FROM price_observations o WHERE o.product_id = p.id), ''),
+      coalesce((SELECT max(recorded_at) FROM product_feedback o WHERE o.product_id = p.id), '')) DESC, p.name`;
+    return this.summaries(
+      words.map(() => 'instr(f.text, ?) > 0').join(' AND ') || '1',
+      words,
+      words.length ? 'f.group_name, b.ppsu IS NULL, b.ppsu, p.name' : latestActivity,
+    );
+  }
+
+  /** Products in the order of the ids. Unknown and archived ones are left out. */
+  summariesOf(ids: string[]): ProductSummary[] {
+    const found = new Map(
+      this.summaries(`p.id IN (${ids.map(() => '?').join(', ')})`, ids, 'p.id').map((product) => [product.id, product]),
+    );
+    return ids.flatMap((id) => found.get(id) ?? []);
+  }
+
+  private summaries(where: string, params: string[], order: string, limit = 50): ProductSummary[] {
     const rows = this.db
       .prepare(
         `WITH found AS (
@@ -84,17 +103,11 @@ export class CatalogService {
          JOIN products p ON p.id = f.id
          LEFT JOIN best b ON b.product_id = p.id AND b.rn = 1
          LEFT JOIN product_ratings r ON r.product_id = p.id
-         WHERE ${words.map(() => 'instr(f.text, ?) > 0').join(' AND ') || '1'}
-         ORDER BY ${
-           words.length
-             ? 'f.group_name, b.ppsu IS NULL, b.ppsu, p.name'
-             : `max(p.updated_at,
-                 coalesce((SELECT max(observed_at) FROM price_observations o WHERE o.product_id = p.id), ''),
-                 coalesce((SELECT max(recorded_at) FROM product_feedback o WHERE o.product_id = p.id), '')) DESC, p.name`
-         }
+         WHERE ${where}
+         ORDER BY ${order}
          LIMIT ?`,
       )
-      .all(...words, limit) as Record<string, string | number | null>[];
+      .all(...params, limit) as Record<string, string | number | null>[];
     return rows.map((row) => {
       const shared = { avgRating: row['avg_rating'] as number | null, ratingCount: row['rating_count'] as number };
       const baseUnit = row['base_unit'] as BaseUnit;
