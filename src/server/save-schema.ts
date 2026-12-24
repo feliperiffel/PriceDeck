@@ -56,3 +56,25 @@ export const saveSchema = {
     },
   },
 };
+
+/** Shape of ListRequest. */
+export const listSchema = {
+  type: 'object',
+  required: ['opId', 'ageMs', 'op'],
+  properties: {
+    opId: uuid,
+    ageMs: { type: 'number', minimum: 0, maximum: 365 * 24 * 60 * 60 * 1000 },
+    op: {
+      type: 'object',
+      required: ['type'],
+      properties: {
+        type: { type: 'string', enum: ['add', 'check', 'uncheck', 'remove', 'clear'] },
+        name: label,
+        names: { type: 'array', maxItems: 500, items: label },
+      },
+      if: { properties: { type: { const: 'clear' } } },
+      then: { required: ['names'] },
+      else: { required: ['name'] },
+    },
+  },
+};

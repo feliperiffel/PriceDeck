@@ -1,38 +1,47 @@
 import type {
-  CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupView, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
+  CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupView, ListItem, ListRequest, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
   RecentRequest, SaveRequest, ScanResult, Store,
 } from '../shared/types.ts';
+import { apiBase } from './database.ts';
 
 /** code is the error sent by the server, or null when it could not be reached. */
 export class ApiError extends Error {
   readonly code: string | null;
-  constructor(code: string | null) {
+  /** The HTTP status, or null when there was no answer. */
+  readonly status: number | null;
+  constructor(code: string | null, status: number | null = null) {
     super(code ?? 'No connection');
     this.code = code;
+    this.status = status;
   }
 }
 
-/** Paths are relative because ingress adds a prefix to the address. */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`./api/${path}`, init);
+    response = await fetch(apiBase + path, init);
   } catch {
     throw new ApiError(null);
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    throw new ApiError(body?.error ?? null);
+    throw new ApiError(body?.error ?? null, response.status);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
+function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   return call<T>(path, {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+/** With a weak signal a request may never end. Older browsers do not have this and just wait. */
+function listTimeout(): AbortSignal | undefined {
+  return AbortSignal.timeout?.(10_000);
 }
 
 export interface DataQuery {
@@ -46,7 +55,7 @@ function dataParams({ search, sort, descending }: DataQuery): string {
 }
 
 export function dataCsvUrl(table: string, query: DataQuery): string {
-  return `./api/data/${table}/csv?${dataParams(query)}`;
+  return `${apiBase}data/${table}/csv?${dataParams(query)}`;
 }
 
 export const api = {
@@ -62,8 +71,14 @@ export const api = {
   deletePrice: (id: string) => call<void>(`prices/${id}`, { method: 'DELETE' }),
   product: (id: string) => call<ProductView>(`products/${id}`),
   /** Returns the address of the photo. */
-  addPhoto: async (jpeg: Blob) =>
-    (await call<{ url: string }>('photos', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })).url,
+  addPhoto: async (productId: string, jpeg: Blob) =>
+    (await call<{ url: string }>(`products/${productId}/photo`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })).url,
+  list: () => call<ListItem[]>('list', { signal: listTimeout() }),
+  changeList: (request: ListRequest) => post<ListItem[]>('list', request, listTimeout()),
+  /** Erases the database in use. Its name is sent so a mistake cannot erase the other one. */
+  resetData: (database: 'real' | 'test') => post<void>('data/reset', { database }),
+  /** Replaces the test database with a copy of the real one. */
+  copyRealData: () => post<void>('data/copy', {}),
   dataTables: () => call<DataTable[]>('data'),
   dataPage: (table: string, query: DataQuery, page: number) => call<DataPage>(`data/${table}?${dataParams(query)}&page=${page}`),
   save: (request: SaveRequest) => post<ProductView>('save', request),

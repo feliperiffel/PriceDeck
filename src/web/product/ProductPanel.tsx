@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { normalizeBarcode } from '../../shared/barcode.ts';
 import { Chips } from '../components/Chips.tsx';
+import { ListButton } from '../components/ListButton.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { PhotoButton } from '../components/PhotoButton.tsx';
 import { ScanButton } from '../components/ScanButton.tsx';
@@ -40,7 +41,10 @@ export function ProductPanel(props: Props) {
             <button type="button" className="primary" disabled={busy} onClick={onSave}>{saving ? t.saving : t.save}</button>
           </>
         ) : (
-          <button type="button" disabled={busy} onClick={onEdit}>{t.edit}</button>
+          <>
+            <ListButton group={draft.groupName} />
+            <button type="button" disabled={busy} onClick={onEdit}>{t.edit}</button>
+          </>
         )
       }
     >

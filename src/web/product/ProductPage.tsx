@@ -210,7 +210,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
 
   async function addPhoto(jpeg: Blob): Promise<boolean> {
     try {
-      const imageUrl = await api.addPhoto(jpeg);
+      const imageUrl = await api.addPhoto(productId, jpeg);
       change({ imageUrl });
       return true;
     } catch {

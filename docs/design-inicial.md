@@ -343,12 +343,17 @@ CREATE UNIQUE INDEX uq_list_open_group ON list_items (group_id)
 
 -- Apoio --------------------------------------------------------------------
 
--- Fotos tiradas por uma pessoa. O produto aponta para elas: image_url = 'api/photos/<id>'.
-CREATE TABLE photos (
+-- Uma foto salva por produto: image_url = 'api/photos/<id>'. Fotos das fontes são copiadas depois de salvar.
+CREATE TABLE product_photos (
   id          TEXT PRIMARY KEY,
-  data        BLOB NOT NULL,                   -- JPEG, já reduzido pelo navegador
-  created_by  TEXT NOT NULL REFERENCES users (id),
-  created_at  TEXT NOT NULL
+  product_id  TEXT NOT NULL,                   -- a new product does not exist yet, so not a reference
+  is_saved    INTEGER NOT NULL CHECK (is_saved IN (0, 1)),
+  type        TEXT NOT NULL,                   -- 'image/jpeg'
+  data        BLOB NOT NULL,
+  source_url  TEXT,                            -- where it was copied from; null: taken by a person
+  created_by  TEXT REFERENCES users (id),      -- null: copied automatically
+  created_at  TEXT NOT NULL,
+  UNIQUE (product_id, is_saved)
 );
 
 CREATE TABLE documents (                       -- preferências, cache, rascunhos
@@ -437,7 +442,13 @@ LEFT JOIN product_ratings r ON r.product_id = c.product_id;
 1. Adicionar um produto ou grupo sempre adiciona o **grupo**.
 2. Cada linha mostra o melhor preço do grupo e o produto que o oferece.
 3. Com uma loja selecionada, a linha mostra o melhor preço **naquela loja**. Grupos sem preço nela ficam apagados.
-4. Tocar marca o item; toque longo abre os detalhes.
+4. Tocar no círculo marca o item, que desce para **Já peguei**. Tocar no resto da linha abre a comparação do grupo.
+5. A lista é uma só para todos. As mudanças vão pelo nome do grupo, com um identificador próprio, então podem esperar sem conexão e ser reenviadas sem repetir.
+
+### Banco de teste
+1. Existem dois bancos em `/data`: `pricedeck.db` (real) e `pricedeck-test.db` (teste), com as mesmas rotas em `api/` e `test/api/`.
+2. Cada aparelho escolhe qual usar. Só o de teste mostra a faixa amarela e pode receber uma cópia do real.
+3. Apagar limpa só o banco em uso e mantém as pessoas e as lojas que vêm com o app.
 
 ## 6. Em aberto
 

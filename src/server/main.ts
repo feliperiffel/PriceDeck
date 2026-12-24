@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { buildApp } from './app.ts';
 import { openFacts } from './connectors/open-facts.ts';
 import { upcItemDb } from './connectors/upcitemdb.ts';
-import { openDb } from './db.ts';
+import { openDb, type Db } from './db.ts';
 import { LookupService } from './lookup.ts';
 import { VERSION } from '../shared/version.ts';
 
@@ -10,11 +10,14 @@ const dev = process.env['PRICEDECK_DEV'] === '1';
 const dataDir = process.env['PRICEDECK_DATA'] ?? '/data';
 const port = Number(process.env['PRICEDECK_PORT'] ?? 8099);
 
+const newLookup = (from: Db) => new LookupService(from, [openFacts(fetch), upcItemDb(fetch)]);
 const db = openDb(join(dataDir, 'pricedeck.db'));
-const lookup = new LookupService(db, [openFacts(fetch), upcItemDb(fetch)]);
+const testDb = openTestDb();
 const app = buildApp({
   db,
-  lookup,
+  lookup: newLookup(db),
+  test: testDb && { db: testDb, lookup: newLookup(testDb) },
+  fetcher: fetch,
   webRoot: join(import.meta.dirname, 'web'),
   allowAnyClient: dev,
   logger: true,
@@ -27,9 +30,20 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     closing = true;
     await app.close();
     db.close();
+    testDb?.close();
     process.exit(0);
   });
 }
 
 await app.listen({ port, host: dev ? '127.0.0.1' : '0.0.0.0' });
 app.log.info(`PriceDeck ${VERSION} ready`);
+
+/** A problem in the test database must not stop the real one. */
+function openTestDb(): Db | undefined {
+  try {
+    return openDb(join(dataDir, 'pricedeck-test.db'));
+  } catch (error) {
+    console.error('The test database did not open', error);
+    return undefined;
+  }
+}

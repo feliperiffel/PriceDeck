@@ -2,7 +2,7 @@
 
 Home Assistant app that compares grocery prices **per unit** and keeps a shared shopping list.
 
-> Experimental. Version 0.3 registers products and compares prices. The shopping list comes next.
+> Experimental. Version 0.4 registers products, compares prices and keeps a shared shopping list.
 
 ## Install
 

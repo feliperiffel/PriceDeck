@@ -1,6 +1,6 @@
 # PriceDeck
 
-Experimental. This version registers products and compares prices. The shopping list comes next.
+Experimental. This version registers products, compares prices and keeps a shared shopping list.
 
 ## Add a product
 
@@ -23,6 +23,30 @@ price history, at the end of the product, is where a wrong price can be deleted.
 
 The live camera needs an HTTPS address. On other connections PriceDeck uses photos.
 
+## List
+
+Everyone at home shares one list. Its items are groups, so each one shows the cheapest product per
+kg, litre or unit, and where it is.
+
+- Type in **Add to the list** to find a group or a product. A name that does not exist is added too,
+  and can get its products later. Products and groups also have a **+ List** button. Tap it again to
+  take the group off the list.
+- Tap the circle when you get an item. It moves to **Already got**, where **Clear** removes them all.
+  Tap the rest of the row to compare the prices.
+- Choose a store to see its prices. Items without a price there go to the end and say where they are
+  cheaper.
+- Without a signal you can keep using a list that is already open. The changes are sent when the
+  connection returns. Opening PriceDeck needs a connection.
+
+## Real and test data
+
+**Menu > Database** changes this device to a separate test database, with a yellow bar at the top.
+Nothing done there touches the real data, and other devices are not affected. You can copy the real
+data to it, or erase it.
+
+The same place can erase all the real data, for everyone. It asks you to type a word first. Only a
+Home Assistant backup brings the data back, so make one before.
+
 ## On a computer
 
 A wide window shows the tabs on the left and the product next to the search results. It also has the
@@ -39,5 +63,6 @@ It opens no port on your network and is only reachable through Home Assistant.
 - Everything is stored in the app's own data folder and is part of Home Assistant backups.
 - Uninstalling the app deletes its data.
 - When you scan a new product, its barcode is sent to Open Food Facts and, if needed, to UPCitemdb.
-  Their photos are loaded by your phone from the addresses these sources return.
+  Their photos are first loaded from the addresses these sources return. After you save the product,
+  PriceDeck copies its photo to its own data folder.
 - Photos you take are reduced and stored in the app's own data folder. They are not sent anywhere.

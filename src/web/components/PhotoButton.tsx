@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { photoUrl } from '../database.ts';
 import { useDesktop } from '../desktop.ts';
 import { t } from '../i18n.ts';
 import { Icon } from './Icon.tsx';
@@ -18,13 +19,13 @@ export function PhotoButton({ url, onPhoto }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const desktop = useDesktop();
   const hasPhoto = !!url && url !== failedUrl;
-  // Browsers do not let a page edit images from other sites, such as the ones from the sources.
+  // Browsers do not let a page edit images from other sites. The ones from the sources are copied after saving.
   const isOurs = !!url?.startsWith('api/photos/');
 
   async function editCurrent() {
     dialog.current?.close();
     try {
-      const response = await fetch(url!);
+      const response = await fetch(photoUrl(url!));
       // An answer that is not a photo is reported by the editor.
       setFile(await response.blob());
     } catch {
@@ -40,7 +41,7 @@ export function PhotoButton({ url, onPhoto }: Props) {
         aria-label={hasPhoto ? t.changePhoto : t.addPhoto}
         onClick={() => (hasPhoto ? dialog.current?.showModal() : input.current?.click())}
       >
-        {hasPhoto ? <img src={url} alt="" onError={() => setFailedUrl(url)} /> : <Icon name="camera" size={36} />}
+        {hasPhoto ? <img src={photoUrl(url)} alt="" onError={() => setFailedUrl(url)} /> : <Icon name="camera" size={36} />}
       </button>
       <input
         ref={input}

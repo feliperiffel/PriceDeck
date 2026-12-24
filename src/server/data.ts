@@ -63,6 +63,52 @@ export class DataService {
     return `\uFEFF${lines.map((line) => line.map(csvField).join(',')).join('\r\n')}\r\n`;
   }
 
+  /** Erases everything but the people and the sources that come with the app. */
+  reset(): void {
+    this.replaceAll((table) => {
+      if (table === 'users') return;
+      this.db.exec(`DELETE FROM ${quote(table)}${table === 'sources' ? " WHERE slug LIKE 'store-%'" : ''}`);
+    });
+  }
+
+  /** Replaces everything here with what is in another database. */
+  copyFrom(other: Db): void {
+    this.replaceAll(
+      (table) => this.db.exec(`DELETE FROM ${quote(table)}`),
+      (table) => {
+        const columns = (this.db.prepare(`PRAGMA table_info(${quote(table)})`).all() as { name: string }[]).map((column) => column.name);
+        const names = columns.map(quote).join(', ');
+        const insert = this.db.prepare(`INSERT INTO ${quote(table)} (${names}) VALUES (${columns.map(() => '?').join(', ')})`);
+        // One row at a time, because photos may not fit in memory together.
+        for (const row of other.prepare(`SELECT ${names} FROM ${quote(table)} ORDER BY rowid`).iterate()) {
+          insert.run(...(Object.values(row as object) as (string | number | null | Uint8Array)[]));
+        }
+      },
+    );
+  }
+
+  private replaceAll(erase: (table: string) => void, fill?: (table: string) => void): void {
+    // In the order they were created: a price is only accepted after its store.
+    const tables = (this.db
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~' ORDER BY rowid")
+      .all() as { name: string }[]).map((table) => table.name);
+    this.db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        tables.forEach(erase);
+        if (fill) tables.forEach(fill);
+        this.db.exec('COMMIT');
+      } catch (error) {
+        this.db.exec('ROLLBACK');
+        throw error;
+      }
+    } finally {
+      this.db.exec('PRAGMA foreign_keys = ON');
+    }
+    this.db.exec('VACUUM');
+  }
+
   private select(name: string, { search = '', sort, descending = false }: DataQuery) {
     // Names cannot be parameters in SQL, so only the ones that exist are accepted.
     const table = this.tables().find((entry) => entry.name === name);

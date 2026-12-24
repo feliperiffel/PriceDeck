@@ -1,3 +1,5 @@
+import { applyListOp, type ListOp } from '../src/shared/list.ts';
+import type { ListItem } from '../src/shared/types.ts';
 import { dragFrame, findGrip, turnFrame, type Rect } from '../src/shared/crop.ts';
 import { emptyProduct, findProductProblem, toProduct } from '../src/web/draft.ts';
 import { describe, expect, it } from 'vitest';
@@ -74,5 +76,16 @@ describe('photo crop', () => {
     near(dragFrame(frame, { x: -1, y: 0 }, { x: 5, y: 5 }, min), 0.7, 0.2, 0.1, 0.6);
     near(dragFrame(frame, { x: 1, y: 1 }, { x: 5, y: -5 }, min), 0.2, 0.2, 0.8, 0.1);
     near(turnFrame({ x: 0.1, y: 0.2, width: 0.3, height: 0.4 }), 0.4, 0.1, 0.4, 0.3);
+  });
+});
+
+describe('list changes without a connection', () => {
+  it('shows what the list will be', () => {
+    const run = (...ops: ListOp[]) => ops.reduce(applyListOp, [] as ListItem[]).map((item) => (item.checked ? `(${item.name})` : item.name));
+    const add = (name: string): ListOp => ({ type: 'add', name });
+    expect(run(add('Milk'), add('MILK'), add('Pão'), { type: 'check', name: 'pao' })).toEqual(['Milk', '(Pão)']);
+    expect(run(add('Milk'), { type: 'check', name: 'Milk' }, add('Milk'))).toEqual(['Milk']);
+    expect(run(add('Milk'), add('Tea'), { type: 'check', name: 'Milk' }, { type: 'clear', names: ['Milk', 'Tea'] })).toEqual(['Tea']);
+    expect(run(add('Milk'), { type: 'remove', name: 'Milk' }, { type: 'check', name: 'Milk' })).toEqual([]);
   });
 });

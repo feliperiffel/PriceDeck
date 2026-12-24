@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+- Shopping list, shared by everyone at home. Each item is a group and shows its best price and the
+  store. Tap the circle when you get it, or the row to compare the prices.
+- Choose a store on the list to see the best prices there.
+- Add a group, a product or just a name to the list. Products and groups have a **+ List** button.
+- The list keeps working without a signal while PriceDeck is open, and sends the changes later.
+- Each product has only one photo: a new one replaces the old one.
+- Photos from the sources are copied to your database, so they also show without internet.
+- New in Menu: a separate test database, and an option to erase all data.
+- The database is updated on the first start, and a copy of the old one is kept. To go back to an
+  older version, restore a backup.
+
 ## 0.3.8
 
 - Crop and turn a product photo right after taking it. A photo you took before can be cropped too:

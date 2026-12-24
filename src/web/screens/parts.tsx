@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { formatMoney, formatPpsu } from '../../shared/price.ts';
 import type { PriceView } from '../../shared/types.ts';
+import { photoUrl } from '../database.ts';
 import { formatDate, isOldPrice } from '../format.ts';
 import { locale, t } from '../i18n.ts';
 
 export function Thumb({ url }: { url: string | null }) {
   const [failed, setFailed] = useState(false);
-  return url && !failed ? <img className="thumb" src={url} alt="" onError={() => setFailed(true)} /> : <span className="thumb" aria-hidden="true" />;
+  return url && !failed ? <img className="thumb" src={photoUrl(url)} alt="" onError={() => setFailed(true)} /> : <span className="thumb" aria-hidden="true" />;
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

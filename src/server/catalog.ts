@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { fold } from '../shared/text.ts';
 import type { BaseUnit } from '../shared/quantity.ts';
 import type {
-  Group, GroupSummary, GroupView, PriceEntry, PriceView, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
+  Group, GroupPrice, GroupSummary, GroupView, PriceEntry, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import type { PhotoService } from './photos.ts';
 
 export class CatalogError extends Error {
   readonly code: SaveError;
@@ -21,9 +22,11 @@ const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export class CatalogService {
   private readonly db: Db;
+  private readonly photos: PhotoService;
 
-  constructor(db: Db) {
+  constructor(db: Db, photos: PhotoService) {
     this.db = db;
+    this.photos = photos;
   }
 
   /** The stores with the most prices come first. */
@@ -243,12 +246,13 @@ export class CatalogService {
     };
   }
 
-  groupPrices(groupId: string): PriceView[] {
+  groupPrices(groupId: string): GroupPrice[] {
     const rows = this.db
       .prepare(
         `SELECT gp.product_id AS productId, p.name AS productName, gp.source_id AS storeId, s.name AS storeName,
                 gp.currency, gp.price, gp.ppsu, p.base_unit AS baseUnit, gp.needs_loyalty AS needsLoyalty,
-                gp.observed_at AS observedAt, gp.avg_rating AS avgRating, coalesce(r.rating_count, 0) AS ratingCount
+                gp.observed_at AS observedAt, gp.avg_rating AS avgRating, coalesce(r.rating_count, 0) AS ratingCount,
+                p.image_url AS imageUrl, p.package_qty AS packageQty, p.pack_count AS packCount
          FROM group_prices gp
          JOIN products p ON p.id = gp.product_id
          JOIN sources s ON s.id = gp.source_id
@@ -256,7 +260,7 @@ export class CatalogService {
          WHERE gp.group_id = ?
          ORDER BY gp.currency, gp.rank_in_group`,
       )
-      .all(groupId) as unknown as (Omit<PriceView, 'needsLoyalty'> & { needsLoyalty: number })[];
+      .all(groupId) as unknown as (Omit<GroupPrice, 'needsLoyalty'> & { needsLoyalty: number })[];
     return rows.map((row) => ({ ...row, needsLoyalty: row.needsLoyalty === 1 }));
   }
 
@@ -313,7 +317,7 @@ export class CatalogService {
     // The membership holds the unit, so it leaves before the product can change.
     this.db.prepare('DELETE FROM product_group_members WHERE product_id = ?').run(productId);
 
-    this.writeProduct(productId, product, now);
+    this.writeProduct(productId, { ...product, imageUrl: this.photos.attach(productId, product.imageUrl) }, now);
     this.writeBarcodes(productId, product.barcodes);
     this.writeTags(productId, product.tags);
     const groupId = this.joinGroup(productId, groupName, product.baseUnit, now);
@@ -378,18 +382,21 @@ export class CatalogService {
          FROM product_groups g WHERE fold(g.name) = ?`,
       )
       .get(fold(name)) as { id: string; unit: BaseUnit | null; members: number } | undefined;
-    const id = existing?.id ?? randomUUID();
-    if (!existing) {
-      this.db
-        .prepare('INSERT INTO product_groups (id, name, base_unit, created_at) VALUES (?, ?, ?, ?)')
-        .run(id, name.trim(), unit, now);
-    } else if (existing.unit !== unit) {
+    const id = existing?.id ?? this.createGroup(name, now, unit);
+    if (existing && existing.unit !== unit) {
       if (existing.members > 0) throw new CatalogError('UNIT_MISMATCH');
       this.db.prepare('UPDATE product_groups SET base_unit = ? WHERE id = ?').run(unit, id);
     }
     this.db
       .prepare('INSERT INTO product_group_members (product_id, group_id, base_unit) VALUES (?, ?, ?)')
       .run(productId, id, unit);
+    return id;
+  }
+
+  /** Without a unit until its first product. */
+  createGroup(name: string, now: string, unit: BaseUnit | null = null): string {
+    const id = randomUUID();
+    this.db.prepare('INSERT INTO product_groups (id, name, base_unit, created_at) VALUES (?, ?, ?, ?)').run(id, name.trim(), unit, now);
     return id;
   }
 

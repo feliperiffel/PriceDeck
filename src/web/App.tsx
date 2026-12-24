@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Me } from '../shared/types.ts';
 import { VERSION } from '../shared/version.ts';
 import { api } from './api.ts';
 import { Icon } from './components/Icon.tsx';
+import { isTest, switchDatabase } from './database.ts';
 import { DesktopContext, useDesktopLayout } from './desktop.ts';
 import { t } from './i18n.ts';
+import { followList, syncList } from './listStore.ts';
 import { Add, type OpenRequest } from './screens/Add.tsx';
+import { Browser } from './screens/Browser.tsx';
 import { Data } from './screens/Data.tsx';
 import { Menu } from './screens/Menu.tsx';
 import { Search } from './screens/Search.tsx';
+import { ShoppingList } from './screens/ShoppingList.tsx';
 
 type Tab = keyof typeof t.tabs;
 const PHONE_TABS: Tab[] = ['search', 'list', 'add', 'menu'];
@@ -34,6 +38,13 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', load);
   }, []);
 
+  const listVisible = useRef(false);
+  useEffect(() => {
+    listVisible.current = tab === 'list';
+    if (tab === 'list') void syncList();
+  }, [tab]);
+  useEffect(() => followList(() => listVisible.current), []);
+
   function open(name: Tab) {
     setTab(name);
     setTaps((all) => ({ ...all, [name]: all[name] + 1 }));
@@ -47,25 +58,38 @@ export function App() {
           <h1>{desktop ? 'PriceDeck' : t.tabs[tab]}</h1>
           {me && <span className="avatar" role="img" aria-label={me.displayName}>{initials(me.displayName)}</span>}
         </header>
-        {me && me.version !== VERSION && (
-          <div className="update" role="status">
-            <span>{t.newVersion} {me.version}</span>
-            <button type="button" className="primary" onClick={() => window.location.reload()}>{t.update}</button>
-          </div>
-        )}
+        <div className="notices">
+          {isTest && (
+            <div className="notice test">
+              <span>{t.testNotice}</span>
+              <button type="button" onClick={() => switchDatabase(false)}>{t.leaveTest}</button>
+            </div>
+          )}
+          {me && me.version !== VERSION && (
+            <div className="notice" role="status">
+              <span>{t.newVersion} {me.version}</span>
+              <button type="button" className="primary" onClick={() => window.location.reload()}>{t.update}</button>
+            </div>
+          )}
+        </div>
         {/* Screens stay mounted, so changing tabs does not lose what was typed. */}
         <main className="split" hidden={tab !== 'search'}>
-          <Search
-            active={tab === 'search'}
-            taps={taps.search}
-            onAdd={(product) => {
-              if (!product) return open('add');
-              setTab('add');
-              setAddRequest({ product });
-            }}
-          />
+          <Browser active={tab === 'search'} taps={taps.search}>
+            {(props) => (
+              <Search
+                {...props}
+                onAdd={(product) => {
+                  if (!product) return open('add');
+                  setTab('add');
+                  setAddRequest({ product });
+                }}
+              />
+            )}
+          </Browser>
         </main>
-        <main hidden={tab !== 'list'}><p className="muted">{t.listSoon}</p></main>
+        <main className="split" hidden={tab !== 'list'}>
+          <Browser active={tab === 'list'} taps={taps.list}>{(props) => <ShoppingList {...props} />}</Browser>
+        </main>
         <main hidden={tab !== 'add'}><Add active={tab === 'add'} taps={taps.add} request={addRequest} /></main>
         <main hidden={tab !== 'menu'}><Menu active={tab === 'menu'} me={me} /></main>
         {desktop && <main className="split data" hidden={tab !== 'data'}><Data active={tab === 'data'} /></main>}

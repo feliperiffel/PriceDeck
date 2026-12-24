@@ -1,3 +1,4 @@
+import type { ListOp } from './list.ts';
 import type { BaseUnit, Quantity } from './quantity.ts';
 
 export interface SourceProduct {
@@ -97,6 +98,32 @@ export interface PriceView {
   ratingCount: number;
 }
 
+/** A price in a comparison, with what is needed to recognise the product. */
+export interface GroupPrice extends PriceView {
+  imageUrl: string | null;
+  packageQty: number;
+  packCount: number;
+}
+
+/** A group in the shopping list. */
+export interface ListItem {
+  /** Null when it was added without a connection and the server does not know it yet. */
+  groupId: string | null;
+  name: string;
+  productCount: number;
+  checked: boolean;
+  checkedBy: string | null;
+  /** Current prices, best first. */
+  prices: GroupPrice[];
+}
+
+export interface ListRequest {
+  opId: string;
+  /** How long ago the person did it. Phones do not agree on the time, so a date would not do. */
+  ageMs: number;
+  op: ListOp;
+}
+
 /** A search result: the product and its best current price. */
 export interface ProductSummary {
   id: string;
@@ -161,7 +188,7 @@ export interface GroupView {
   id: string;
   name: string;
   /** Current prices, best first. */
-  prices: PriceView[];
+  prices: GroupPrice[];
   withoutPrice: { id: string; name: string }[];
 }
 
@@ -223,7 +250,7 @@ export interface SaveRequest {
 export interface ProductView {
   product: ProductDetail;
   /** Current prices in the product's group, best first. */
-  groupPrices: PriceView[];
+  groupPrices: GroupPrice[];
 }
 
 export interface ProductHistory extends ProductView {

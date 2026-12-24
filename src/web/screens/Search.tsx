@@ -1,82 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fold } from '../../shared/text.ts';
-import type { Group, GroupView, ProductDetail, ProductSummary, RecentItem, RecentRequest } from '../../shared/types.ts';
+import type { Group, ProductSummary, RecentItem, RecentRequest } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Card, GroupCard, ProductCard } from '../components/ProductCard.tsx';
 import { looksLikeBarcode, SearchBar } from '../components/SearchBar.tsx';
 import { useDesktop } from '../desktop.ts';
 import { t } from '../i18n.ts';
-import { useLists } from '../lists.ts';
-import { ProductPage, type ProductPageProps } from '../product/ProductPage.tsx';
 import { fromScan, type Opened } from './Add.tsx';
-import { Prices, Status } from './parts.tsx';
-
-type Page = { kind: 'product' | 'group'; id: string };
-
-interface Props {
-  active: boolean;
-  /** Counts the taps on the tab: each one goes back to the results. */
-  taps: number;
-  onAdd: (product: Opened | null) => void;
-}
-
-export function Search({ active, taps, onAdd }: Props) {
-  const [pages, setPages] = useState<Page[]>([]);
-  const page = pages.at(-1);
-  const lists = useLists(active);
-  const unsaved = useRef(false);
-  const desktop = useDesktop();
-
-  useEffect(() => {
-    // Something typed and not sent stays on the screen. On a wide screen the results are always there.
-    if (!unsaved.current && !desktop) setPages([]);
-  }, [taps]);
-  useEffect(() => {
-    // Braces matter: newer browsers return a promise here, and React would take it as a cleanup.
-    window.scrollTo(0, 0);
-  }, [page]);
-
-  function go(change: (all: Page[]) => Page[]) {
-    if (!unsaved.current || window.confirm(t.leaveConfirm)) setPages(change);
-  }
-  function openProduct(id: string) {
-    go((all) => [...all, { kind: 'product', id }]);
-  }
-  function openFromList(next: Page) {
-    if (next.kind !== page?.kind || next.id !== page.id) go(() => [next]);
-  }
-
-  return (
-    <>
-      {/* Stays mounted, so going back keeps the search. */}
-      <div className="stack side-list" hidden={!!page && !desktop}>
-        <Results active={active && (!page || desktop)} current={page} changes={lists.groups} onOpen={openFromList} onAdd={onAdd} />
-      </div>
-      <div className="detail" key={page?.id}>
-        {pages.length > (desktop ? 1 : 0) && (
-          <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>
-        )}
-        {page?.kind === 'product' && <ProductDetails id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={openProduct} />}
-        {page?.kind === 'group' && <GroupDetails id={page.id} active={active} onProduct={openProduct} />}
-        {!page && desktop && <p className="muted">{t.chooseItem}</p>}
-      </div>
-    </>
-  );
-}
+import type { BaseProps } from './Browser.tsx';
+import { Status } from './parts.tsx';
 
 const TYPING_PAUSE_MS = 250;
 
 /** Looking something up never leaves this screen: it goes to the top of the recent list. */
-function Results({ active, current, changes, onOpen, onAdd }: {
-  active: boolean;
-  /** What is open next to the list, on wide screens. */
-  current: Page | undefined;
+export function Search({ active, current, lists, onOpen, onAdd }: BaseProps & { onAdd: (product: Opened | null) => void }) {
   /** A new object each time something is saved, so the prices shown here are loaded again. */
-  changes: unknown;
-  onOpen: (page: Page) => void;
-  onAdd: (product: Opened | null) => void;
-}) {
+  const changes = lists.groups;
   const desktop = useDesktop();
   const [text, setText] = useState('');
   const [recent, setRecent] = useState<RecentItem[] | null>(null);
@@ -205,58 +145,6 @@ function Results({ active, current, changes, onOpen, onAdd }: {
             ))}
           </ul>
         </>
-      )}
-    </>
-  );
-}
-
-/** Loads a saved product and opens it in the page shared with + Add. */
-function ProductDetails({ id, ...page }: { id: string } & Omit<ProductPageProps, 'opened'>) {
-  const [product, setProduct] = useState<ProductDetail | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    api.product(id).then((view) => setProduct(view.product), () => setFailed(true));
-  }, [id]);
-
-  useEffect(load, [load]);
-
-  if (product) return <ProductPage opened={{ existing: product }} {...page} />;
-  if (failed) return <p className="warn">{t.failed} <button type="button" className="link" onClick={load}>{t.retry}</button></p>;
-  return <p className="muted" role="status">{t.loading}</p>;
-}
-
-function GroupDetails({ id, active, onProduct }: { id: string; active: boolean; onProduct: (id: string) => void }) {
-  const [group, setGroup] = useState<GroupView | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    api.group(id).then(setGroup, () => setFailed(true));
-  }, [id]);
-
-  useEffect(() => {
-    if (active) load();
-  }, [active, load]);
-
-  if (failed) return <p className="warn">{t.failed} <button type="button" className="link" onClick={load}>{t.retry}</button></p>;
-  if (!group) return <p className="muted" role="status">{t.loading}</p>;
-  return (
-    <>
-      <section>
-        <h3>{group.name}</h3>
-        <Prices prices={group.prices} onProduct={onProduct} />
-      </section>
-      {group.withoutPrice.length > 0 && (
-        <section>
-          <h3>{t.withoutPrice}</h3>
-          <div className="chips">
-            {group.withoutPrice.map((product) => (
-              <button type="button" key={product.id} onClick={() => onProduct(product.id)}>{product.name}</button>
-            ))}
-          </div>
-        </section>
       )}
     </>
   );

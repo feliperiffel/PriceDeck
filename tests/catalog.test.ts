@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/server/app.ts';
 import { openDb } from '../src/server/db.ts';
 import { LookupService } from '../src/server/lookup.ts';
+import { PhotoService } from '../src/server/photos.ts';
+import type { Fetch } from '../src/server/connectors/types.ts';
+import type { ListOp } from '../src/shared/list.ts';
 import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
 import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
-import type { DataPage, DataTable, Group, GroupView, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
+import type { DataPage, DataTable, Group, GroupView, ListItem, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
 
 const COKE = '5449000000996';
 
@@ -327,23 +330,154 @@ describe('prices', () => {
 });
 
 describe('photos', () => {
-  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6, 7, 8]);
 
-  it('keeps the photo of a product and removes the ones nobody uses', async () => {
+  it('keeps only one photo of each product', async () => {
     const { app, db, request, save, count } = await setup();
-    const upload = (payload: Buffer) => app.inject({ method: 'POST', url: '/api/photos', payload, headers: { 'content-type': 'image/jpeg' } });
-    const { url } = (await upload(JPEG)).json() as { url: string };
-    const { product } = await save(request('Soap', { product: { imageUrl: url } }));
-    expect(product.imageUrl).toBe(url);
-    const photo = await app.inject(`/${url}`);
+    const soap = request('Soap');
+    const upload = async (payload: Buffer) => {
+      const response = await app.inject({ method: 'POST', url: `/api/products/${soap.productId}/photo`, payload, headers: { 'content-type': 'image/jpeg' } });
+      return { status: response.statusCode, url: (response.json() as { url: string }).url };
+    };
+    const saveWith = async (imageUrl: string | null) =>
+      (await save({ ...soap, opId: randomUUID(), product: { ...soap.product!, imageUrl } })).product.imageUrl;
+
+    const first = await upload(JPEG);
+    expect(await saveWith(first.url)).toBe(first.url);
+    const photo = await app.inject(`/${first.url}`);
     expect([photo.headers['content-type'], photo.rawPayload.equals(JPEG)]).toEqual(['image/jpeg', true]);
 
+    // Two new ones in the same edit: the saved one stays until the last one replaces it.
+    const second = await upload(JPEG);
+    const third = await upload(JPEG);
+    expect(count('product_photos')).toBe(2);
+    expect((await app.inject(`/${first.url}`)).statusCode).toBe(200);
+    expect(await saveWith(third.url)).toBe(third.url);
+    expect(count('product_photos')).toBe(1);
+    expect((await app.inject(`/${second.url}`)).statusCode).toBe(404);
+    // A screen opened before the change does not bring the old one back, nor erase the new one.
+    expect(await saveWith(first.url)).toBe(third.url);
+    expect((await app.inject(`/${third.url}`)).statusCode).toBe(200);
+
+    expect((await upload(Buffer.from('<html>no photo</html>'))).status).toBe(400);
     await upload(JPEG);
-    db.exec("UPDATE photos SET created_at = '2026-01-01T00:00:00.000Z'");
+    db.exec("UPDATE product_photos SET created_at = '2026-01-01' WHERE is_saved = 0; UPDATE product_photos SET product_id = 'other' WHERE is_saved = 0");
     await upload(JPEG);
-    expect(count('photos')).toBe(2);
-    expect((await app.inject(`/${url}`)).statusCode).toBe(200);
-    expect((await upload(Buffer.from('<html></html>'))).statusCode).toBe(400);
+    expect(count('product_photos')).toBe(2);
+    expect(await saveWith(null)).toBeNull();
+  });
+
+  it('copies the photos of the sources to its own database', async () => {
+    const { db, request, save, count } = await setup();
+    const url = 'https://images.example/coke.png';
+    const coke = request('Coke', { product: { imageUrl: url } });
+    const missing = request('Missing', { product: { imageUrl: 'https://images.example/none.png' } });
+    await save(coke);
+    await save(missing);
+    const photos = new PhotoService(db, (async (address: string) =>
+      address === url ? new Response(PNG) : new Response('x', { status: 404 })) as unknown as Fetch);
+    await photos.copyFromSources();
+    const saved = () => (db.prepare('SELECT image_url AS url FROM products ORDER BY name').all() as { url: string }[]).map((row) => row.url);
+    expect(saved()).toEqual([expect.stringMatching(/^api\/photos\//), 'https://images.example/none.png']);
+    expect(photos.get(saved()[0]!.slice('api/photos/'.length))).toEqual({ type: 'image/png', data: PNG });
+    // A screen opened before the copy saves the old address again.
+    const copied = saved()[0];
+    expect((await save({ ...coke, opId: randomUUID() })).product.imageUrl).toBe(copied);
+    expect(count('product_photos')).toBe(1);
+  });
+});
+
+describe('shopping list', () => {
+  async function setupList() {
+    const base = await setup();
+    const send = async (op: ListOp, { user = 'felipe', ageMs = 0, opId = randomUUID() as string } = {}) => {
+      const response = await base.app.inject({ method: 'POST', url: '/api/list', payload: { opId, ageMs, op }, headers: { 'x-remote-user-id': user, 'x-remote-user-name': user } });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json() as ListItem[];
+    };
+    const names = (items: ListItem[]) => items.map((item) => (item.checked ? `(${item.name})` : item.name));
+    return { ...base, send, names };
+  }
+
+  it('shows the current prices of each group, best first', async () => {
+    const { request, price, save, send } = await setupList();
+    await save(request('Suquisso', { price: price('Lidl', 115) }));
+    await save(request('Tescosuco', { product: { imageUrl: 'https://images.example/a.png' }, price: price('Tesco', 99) }));
+    const [juice, batteries] = [(await send({ type: 'add', name: 'SUCO de laranja' }))[0]!, (await send({ type: 'add', name: 'Pilhas' }))[1]!];
+    expect(juice).toMatchObject({ name: 'Suco de laranja', productCount: 2, checked: false });
+    expect(juice.prices.map((entry) => [entry.productName, entry.storeName, entry.packageQty])).toEqual([['Tescosuco', 'Tesco', 1000], ['Suquisso', 'Lidl', 1000]]);
+    expect(juice.prices[0]!.imageUrl).toBe('https://images.example/a.png');
+    expect(batteries).toMatchObject({ name: 'Pilhas', productCount: 0, prices: [] });
+    // Its first product gives the group its unit.
+    const { product } = await save(request('AA', { groupName: 'pilhas', product: { baseUnit: 'un', packageQty: 4 } }));
+    expect(product.group!.id).toBe(batteries.groupId);
+  });
+
+  it('is shared, and each change is applied once', async () => {
+    const { send, names, count } = await setupList();
+    const opId = randomUUID();
+    await send({ type: 'add', name: 'Milk' }, { opId });
+    expect(names(await send({ type: 'add', name: 'milk' }, { user: 'other' }))).toEqual(['Milk']);
+    const checked = await send({ type: 'check', name: 'Milk' }, { user: 'other' });
+    expect(checked).toMatchObject([{ checked: true, checkedBy: 'other' }]);
+    expect(names(await send({ type: 'add', name: 'Milk' }, { opId }))).toEqual(['(Milk)']);
+    expect(names(await send({ type: 'uncheck', name: 'Milk' }))).toEqual(['Milk']);
+    await send({ type: 'check', name: 'Milk' });
+    // Buying it again keeps the first purchase in the history.
+    expect(names(await send({ type: 'add', name: 'Milk' }))).toEqual(['Milk']);
+    expect(count('list_items')).toBe(2);
+  });
+
+  it('clears only what was checked and forgets a typing mistake', async () => {
+    const { send, names, count } = await setupList();
+    for (const name of ['Milk', 'Bread', 'Mlik']) await send({ type: 'add', name });
+    await send({ type: 'check', name: 'Milk' });
+    expect(names(await send({ type: 'clear', names: ['Milk', 'Bread'] }))).toEqual(['Bread', 'Mlik']);
+    expect(names(await send({ type: 'remove', name: 'Mlik' }))).toEqual(['Bread']);
+    expect(count('product_groups')).toBe(2);
+    expect((await send({ type: 'check', name: 'Unknown' })).length).toBe(1);
+  });
+
+  it('ignores a change made before the item was added again', async () => {
+    const { send, names } = await setupList();
+    await send({ type: 'add', name: 'Milk' });
+    expect(names(await send({ type: 'check', name: 'Milk' }, { ageMs: 10 * 60_000 }))).toEqual(['Milk']);
+    expect(names(await send({ type: 'check', name: 'Milk' }, { ageMs: 5_000 }))).toEqual(['(Milk)']);
+  });
+
+  it('refuses incomplete changes', async () => {
+    const { app } = await setupList();
+    for (const op of [{ type: 'add' }, { type: 'clear' }, { type: 'eat', name: 'x' }, { type: 'add', name: '  ' }]) {
+      expect((await app.inject({ method: 'POST', url: '/api/list', payload: { opId: randomUUID(), ageMs: 0, op } })).statusCode).toBe(400);
+    }
+  });
+});
+
+describe('test database', () => {
+  it('is separate, can start from the real data and is erased alone', async () => {
+    const { db, request, price, save, count } = await setup();
+    const testDb = openDb(':memory:');
+    const app = buildApp({ db, lookup: new LookupService(db, []), test: { db: testDb, lookup: new LookupService(testDb, []) }, allowAnyClient: true });
+    const products = async (base: string) => ((await app.inject(`${base}/api/products`)).json() as ProductSummary[]).map((product) => product.name);
+    const post = async (url: string, payload = {}) => (await app.inject({ method: 'POST', url, payload })).statusCode;
+
+    await save(request('Juice', { price: price('Lidl', 115), feedback: { rating: 4 } }));
+    await save(request('Soap', { groupName: 'Soap', price: { newStore: 'Dealz', regular: 100, requiresLoyalty: false, deposit: 0 } }));
+    expect(await products('/test')).toEqual([]);
+    expect(await post('/test/api/data/copy')).toBe(204);
+    expect((await products('/test')).sort()).toEqual(['Juice', 'Soap']);
+    expect(testDb.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+    expect(await post('/api/data/reset', { database: 'test' })).toBe(400);
+    expect(await post('/test/api/data/reset', { database: 'test' })).toBe(204);
+    expect([await products('/test'), (await products('')).length]).toEqual([[], 2]);
+
+    expect(await post('/api/data/copy')).toBe(404);
+    expect(await post('/api/data/reset', { database: 'real' })).toBe(204);
+    expect([count('products'), count('price_observations'), count('product_groups')]).toEqual([0, 0, 0]);
+    const stores = ((await app.inject('/api/stores')).json() as Store[]).map((store) => store.name);
+    expect([stores.includes('Lidl'), stores.includes('Dealz')]).toEqual([true, false]);
   });
 });
 
