@@ -111,18 +111,14 @@ function Results({ active, onProduct, onGroup, onAdd }: {
     return () => clearTimeout(timer);
   }, [active, isCode, query, search]);
 
-  async function findBarcode(barcode: string) {
+  /** Ends the search: the product goes to the top of the recent list, where a tap opens it. */
+  async function bringToTop(item: { barcode: string } | { productId: string }) {
     setSearching(true);
-    if (await updateRecent(api.addRecent({ barcode }))) {
+    if (await updateRecent(api.addRecent(item))) {
       setText('');
       window.scrollTo(0, 0);
     }
     setSearching(false);
-  }
-
-  function openFound(id: string) {
-    void updateRecent(api.addRecent({ productId: id }));
-    onProduct(id);
   }
 
   async function register(barcode: string) {
@@ -139,7 +135,7 @@ function Results({ active, onProduct, onGroup, onAdd }: {
 
   return (
     <>
-      <SearchBar text={text} onText={setText} onSearch={search} onBarcode={findBarcode} active={active} />
+      <SearchBar text={text} onText={setText} onSearch={search} onBarcode={(barcode) => bringToTop({ barcode })} active={active} />
       {searching && <p className="muted" role="status">{t.searching}</p>}
       <Status message={failed ? { text: t.failed, ok: false } : null} />
       {showResults ? found && (
@@ -153,7 +149,7 @@ function Results({ active, onProduct, onGroup, onAdd }: {
           )}
           <ul className="cards">
             {found.products.map((product) => (
-              <li key={product.id}><ProductCard product={product} onOpen={openFound} /></li>
+              <li key={product.id}><ProductCard product={product} onOpen={(productId) => bringToTop({ productId })} /></li>
             ))}
           </ul>
           {found.query === query && found.products.length === 0 && groups.length === 0 && (

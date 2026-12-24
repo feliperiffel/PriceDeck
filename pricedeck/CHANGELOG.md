@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+
+- Search: tapping a result ends the search and brings the product to the top of Recent, the same as
+  scanning it. Tap it there to open it.
+
 ## 0.3.4
 
 - One product page for Search and + Add, made of the same four cards: product, group, price and rating.

@@ -14,8 +14,8 @@ Experimental. This version registers products and compares prices. The shopping 
 
 ## Search
 
-Type a name, group, tag or barcode, or scan it. What you scan goes to the top of **Recent**, so you
-can look up several products in a row. Tap a card to open the product, where you can edit it and add
+Type a name, group, tag or barcode, or scan it. What you scan, or tap in the results, goes to the
+top of **Recent**, so you can look up several products in a row. Tap a card there to open the product, where you can edit it and add
 a price or a rating. Tap its group to compare prices. The price history, at the end, is where a
 wrong price can be deleted.
 
