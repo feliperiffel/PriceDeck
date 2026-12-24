@@ -6,3 +6,5 @@ release/
 *.db-*
 .env
 .claude/settings.local.json
+# Large originals of the icons
+input_folder/

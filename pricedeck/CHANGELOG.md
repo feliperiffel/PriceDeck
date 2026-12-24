@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+- New logo and icons.
+- Each version now opens at its own address, so phones that still showed the old screens get the
+  new ones without clearing any cache.
+
 ## 0.3.2
 
 - Fixed: phones could keep showing the old screens after an update.

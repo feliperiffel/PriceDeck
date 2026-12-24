@@ -165,7 +165,7 @@ export function ScanButton({ active, startRequest = 0, onBarcode, onScan, onCame
       <button
         ref={button}
         type="button"
-        className="primary square"
+        className="square scan-button"
         aria-label={t.scanBarcode}
         aria-expanded={isOpen}
         onClick={() => {
@@ -175,7 +175,7 @@ export function ScanButton({ active, startRequest = 0, onBarcode, onScan, onCame
           else takePhoto();
         }}
       >
-        <Icon name="barcode" />
+        <Icon name="scan" size={36} />
       </button>
       <input
         ref={photo}

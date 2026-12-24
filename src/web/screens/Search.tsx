@@ -3,6 +3,7 @@ import { formatMoney, formatPpsu, formatQuantity } from '../../shared/price.ts';
 import { fold } from '../../shared/text.ts';
 import type { Group, GroupView, PriceEntry, ProductHistory, ProductSummary, RecentItem } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { Icon } from '../components/Icon.tsx';
 import { Card, ProductCard } from '../components/ProductCard.tsx';
 import { looksLikeBarcode, SearchBar } from '../components/SearchBar.tsx';
 import { formatDate } from '../format.ts';
@@ -157,7 +158,7 @@ function Results({ active, onProduct, onGroup, onAdd }: {
         </>
       ) : (
         <>
-          <h3>{t.recent}</h3>
+          <h3 className="with-icon"><Icon name="recent" size={22} />{t.recent}</h3>
           {recent?.length === 0 && <p className="muted">{t.noRecent}</p>}
           <ul className="cards">
             {recent?.map((item) => (

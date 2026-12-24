@@ -1,22 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import type { Me } from '../shared/types.ts';
 import { VERSION } from '../shared/version.ts';
 import { api } from './api.ts';
+import { Icon } from './components/Icon.tsx';
 import { t } from './i18n.ts';
 import { Add, type OpenRequest } from './screens/Add.tsx';
 import { Menu } from './screens/Menu.tsx';
 import { Search } from './screens/Search.tsx';
-import tag from './tag.png';
 
 const TABS = ['search', 'list', 'add', 'menu'] as const;
 type Tab = (typeof TABS)[number];
-
-const ICONS: Record<Tab, ReactNode> = {
-  search: <><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></>,
-  list: <path d="m3 6 1.500 1.500L7 5M3 12l1.500 1.500L7 11M3 18l1.500 1.500L7 17M11 6h10M11 12h10M11 18h10" />,
-  add: <><path d="M12 3h7a2 2 0 0 1 2 2v7l-9 9-9-9z" /><path d="M12 9v6M9 12h6" /></>,
-  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
-};
 
 export function App() {
   const [tab, setTab] = useState<Tab>('search');
@@ -42,7 +35,7 @@ export function App() {
   return (
     <>
       <header>
-        <img src={tag} alt="" width="28" height="42" />
+        <Icon name="logo" size={42} />
         <h1>{t.tabs[tab]}</h1>
         {me && <span className="avatar" role="img" aria-label={me.displayName}>{initials(me.displayName)}</span>}
       </header>
@@ -70,7 +63,7 @@ export function App() {
       <nav>
         {TABS.map((name) => (
           <button type="button" key={name} aria-current={name === tab ? 'page' : undefined} onClick={() => open(name)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>
+            <Icon name={name} />
             {t.tabs[name]}
           </button>
         ))}

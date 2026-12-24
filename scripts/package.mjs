@@ -7,6 +7,7 @@ const config = readFileSync('pricedeck/config.yaml', 'utf8');
 if (!config.includes(`version: "${version}"`)) {
   throw new Error(`pricedeck/config.yaml must have version "${version}", the same as package.json`);
 }
+if (!config.includes(`ingress_entry: "?v=${version}"`)) throw new Error(`pricedeck/config.yaml must have ingress_entry "?v=${version}"`);
 rmSync('release', { recursive: true, force: true });
 cpSync('pricedeck', 'release/pricedeck', { recursive: true });
 // Without "image", Home Assistant builds this folder instead of downloading the published version.
