@@ -6,9 +6,10 @@ import { fold } from '../shared/text.ts';
 import initial from './migrations/001-initial.sql';
 import seed from './migrations/002-seed-sources.sql';
 import stableLatest from './migrations/003-stable-latest.sql';
+import photos from './migrations/004-photos.sql';
 
 /** Append only: a migration that was released must never change. */
-const MIGRATIONS = [initial, seed, stableLatest];
+const MIGRATIONS = [initial, seed, stableLatest, photos];
 
 export type Db = DatabaseSync;
 

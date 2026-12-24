@@ -5,7 +5,7 @@ import type { Db } from './db.ts';
 const RECENT = 'recent';
 const KEEP = 20;
 
-type Entry = { productId: string } | { barcode: string; name: string | null; imageUrl: string | null };
+type Entry = { productId: string } | { groupId: string } | { barcode: string; name: string | null; imageUrl: string | null };
 
 /** What each person looked up, newest first. Kept here because a phone at home and away uses two addresses. */
 export class RecentService {
@@ -21,6 +21,10 @@ export class RecentService {
     this.add(userId, productId, { productId });
   }
 
+  addGroup(userId: string, groupId: string): void {
+    this.add(userId, groupId, { groupId });
+  }
+
   addUnknown(userId: string, barcode: string, { product }: LookupResult): void {
     this.add(userId, barcode, { barcode, name: product?.name ?? null, imageUrl: product?.imageUrl ?? null });
   }
@@ -28,7 +32,7 @@ export class RecentService {
   list(userId: string): RecentItem[] {
     // A barcode registered after it was looked up becomes its product.
     const entries = this.entries(userId).map((entry) => {
-      const productId = 'productId' in entry ? entry.productId : this.catalog.findByBarcode(entry.barcode, userId)?.id;
+      const productId = 'barcode' in entry && this.catalog.findByBarcode(entry.barcode, userId)?.id;
       return productId ? { productId } : entry;
     });
     const ids = [...new Set(entries.flatMap((entry) => ('productId' in entry ? entry.productId : [])))];
@@ -36,11 +40,16 @@ export class RecentService {
     const items: RecentItem[] = [];
     for (const entry of entries) {
       if ('barcode' in entry) {
-        items.push({ product: null, ...entry });
+        items.push({ kind: 'unknown', ...entry });
+        continue;
+      }
+      if ('groupId' in entry) {
+        const group = this.catalog.groupSummary(entry.groupId);
+        if (group) items.push({ kind: 'group', group });
         continue;
       }
       const product = products.get(entry.productId);
-      if (product) items.push({ product });
+      if (product) items.push({ kind: 'product', product });
       products.delete(entry.productId);
     }
     return items;

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fold } from '../../shared/text.ts';
-import type { Group, GroupView, ProductDetail, ProductSummary, RecentItem } from '../../shared/types.ts';
+import type { Group, GroupView, ProductDetail, ProductSummary, RecentItem, RecentRequest } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
-import { Card, ProductCard } from '../components/ProductCard.tsx';
+import { Card, GroupCard, ProductCard } from '../components/ProductCard.tsx';
 import { looksLikeBarcode, SearchBar } from '../components/SearchBar.tsx';
+import { useDesktop } from '../desktop.ts';
 import { t } from '../i18n.ts';
 import { useLists } from '../lists.ts';
 import { ProductPage, type ProductPageProps } from '../product/ProductPage.tsx';
@@ -25,10 +26,11 @@ export function Search({ active, taps, onAdd }: Props) {
   const page = pages.at(-1);
   const lists = useLists(active);
   const unsaved = useRef(false);
+  const desktop = useDesktop();
 
   useEffect(() => {
-    // Something typed and not sent stays on the screen.
-    if (!unsaved.current) setPages([]);
+    // Something typed and not sent stays on the screen. On a wide screen the results are always there.
+    if (!unsaved.current && !desktop) setPages([]);
   }, [taps]);
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, and React would take it as a cleanup.
@@ -38,18 +40,27 @@ export function Search({ active, taps, onAdd }: Props) {
   function go(change: (all: Page[]) => Page[]) {
     if (!unsaved.current || window.confirm(t.leaveConfirm)) setPages(change);
   }
-  const open = (kind: Page['kind']) => (id: string) => go((all) => [...all, { kind, id }]);
+  function openProduct(id: string) {
+    go((all) => [...all, { kind: 'product', id }]);
+  }
+  function openFromList(next: Page) {
+    if (next.kind !== page?.kind || next.id !== page.id) go(() => [next]);
+  }
+
   return (
     <>
       {/* Stays mounted, so going back keeps the search. */}
-      <div className="stack" hidden={!!page}>
-        <Results active={active && !page} onProduct={open('product')} onGroup={open('group')} onAdd={onAdd} />
+      <div className="stack side-list" hidden={!!page && !desktop}>
+        <Results active={active && (!page || desktop)} current={page} changes={lists.groups} onOpen={openFromList} onAdd={onAdd} />
       </div>
-      {page && <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>}
-      {page?.kind === 'product' && (
-        <ProductDetails key={page.id} id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={open('product')} />
-      )}
-      {page?.kind === 'group' && <GroupDetails key={page.id} id={page.id} active={active} onProduct={open('product')} />}
+      <div className="detail" key={page?.id}>
+        {pages.length > (desktop ? 1 : 0) && (
+          <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>
+        )}
+        {page?.kind === 'product' && <ProductDetails id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={openProduct} />}
+        {page?.kind === 'group' && <GroupDetails id={page.id} active={active} onProduct={openProduct} />}
+        {!page && desktop && <p className="muted">{t.chooseItem}</p>}
+      </div>
     </>
   );
 }
@@ -57,12 +68,16 @@ export function Search({ active, taps, onAdd }: Props) {
 const TYPING_PAUSE_MS = 250;
 
 /** Looking something up never leaves this screen: it goes to the top of the recent list. */
-function Results({ active, onProduct, onGroup, onAdd }: {
+function Results({ active, current, changes, onOpen, onAdd }: {
   active: boolean;
-  onProduct: (id: string) => void;
-  onGroup: (id: string) => void;
+  /** What is open next to the list, on wide screens. */
+  current: Page | undefined;
+  /** A new object each time something is saved, so the prices shown here are loaded again. */
+  changes: unknown;
+  onOpen: (page: Page) => void;
   onAdd: (product: Opened | null) => void;
 }) {
+  const desktop = useDesktop();
   const [text, setText] = useState('');
   const [recent, setRecent] = useState<RecentItem[] | null>(null);
   const [found, setFound] = useState<{ query: string; products: ProductSummary[]; groups: Group[] } | null>(null);
@@ -87,36 +102,41 @@ function Results({ active, onProduct, onGroup, onAdd }: {
     }
   }, [query]);
 
-  /** Returns false when it failed. An older answer never replaces a newer one. */
+  /** Returns null when it failed. An older answer never replaces a newer one. */
   const updateRecent = useCallback(async (answer: Promise<RecentItem[]>) => {
     const request = ++latestRecent.current;
     try {
       const items = await answer;
       if (request === latestRecent.current) setRecent(items);
       setFailed(false);
-      return true;
+      return items;
     } catch {
       setFailed(true);
-      return false;
+      return null;
     }
   }, []);
 
   useEffect(() => {
     if (active) void updateRecent(api.recent());
-  }, [active, updateRecent]);
+  }, [active, changes, updateRecent]);
 
   useEffect(() => {
     if (!active || isCode || !query) return;
     const timer = setTimeout(search, TYPING_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [active, isCode, query, search]);
+  }, [active, changes, isCode, query, search]);
 
-  /** Ends the search: the product goes to the top of the recent list, where a tap opens it. */
-  async function bringToTop(item: { barcode: string } | { productId: string }) {
+  /** Ends the search: what was found goes to the top of the recent list, where a tap opens it. */
+  async function bringToTop(item: RecentRequest) {
     setSearching(true);
-    if (await updateRecent(api.addRecent(item))) {
+    const items = await updateRecent(api.addRecent(item));
+    if (items) {
       setText('');
       window.scrollTo(0, 0);
+      // On a wide screen it opens next to the list, so nobody leaves the search.
+      const found = items[0];
+      if (desktop && found?.kind === 'product') onOpen({ kind: 'product', id: found.product.id });
+      if (desktop && found?.kind === 'group') onOpen({ kind: 'group', id: found.group.id });
     }
     setSearching(false);
   }
@@ -143,7 +163,7 @@ function Results({ active, onProduct, onGroup, onAdd }: {
           {groups.length > 0 && (
             <div className="chips" role="group" aria-label={t.groups}>
               {groups.map((group) => (
-                <button type="button" key={group.id} onClick={() => onGroup(group.id)}>{group.name} <span className="muted">{group.productCount}</span></button>
+                <button type="button" key={group.id} onClick={() => bringToTop({ groupId: group.id })}>{group.name} <span className="muted">{group.productCount}</span></button>
               ))}
             </div>
           )}
@@ -165,9 +185,11 @@ function Results({ active, onProduct, onGroup, onAdd }: {
           {recent?.length === 0 && <p className="muted">{t.noRecent}</p>}
           <ul className="cards">
             {recent?.map((item) => (
-              <li key={item.product ? item.product.id : item.barcode}>
-                {item.product ? (
-                  <ProductCard product={item.product} onOpen={onProduct} />
+              <li key={item.kind === 'product' ? item.product.id : item.kind === 'group' ? item.group.id : item.barcode}>
+                {item.kind === 'product' ? (
+                  <ProductCard product={item.product} current={current?.id === item.product.id} onOpen={(id) => onOpen({ kind: 'product', id })} />
+                ) : item.kind === 'group' ? (
+                  <GroupCard group={item.group} current={current?.id === item.group.id} onOpen={(id) => onOpen({ kind: 'group', id })} />
                 ) : (
                   <Card
                     imageUrl={item.imageUrl}

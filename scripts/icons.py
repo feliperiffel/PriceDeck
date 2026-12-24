@@ -9,6 +9,7 @@ from PIL import Image
 ICONS = {
     'logo': 'logo_icon', 'search': 'loolup_icon', 'list': 'list_2_icon', 'add': 'add_price_icon', 'menu': 'menu_icon',
     'scan': 'scan_icon', 'camera': 'camera_icon', 'light-on': 'light_on_icon', 'light-off': 'light_off_icon', 'recent': 'clock_icon',
+    'compare': 'arrows_icon',
 }
 # The largest icon is shown at 42 px on screens with three pixels per point.
 SIZE = 128

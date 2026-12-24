@@ -20,7 +20,7 @@ export const saveSchema = {
       properties: {
         name: label,
         brand: { type: 'string', nullable: true, maxLength: 200 },
-        imageUrl: { type: 'string', nullable: true, maxLength: 1000, pattern: '^https://' },
+        imageUrl: { type: 'string', nullable: true, maxLength: 1000, pattern: '^(https://|api/photos/[0-9a-f-]{36}$)' },
         baseUnit: { type: 'string', enum: ['g', 'ml', 'un'] },
         packageQty: { type: 'number', exclusiveMinimum: 0, maximum: 1_000_000 },
         packCount: { type: 'integer', minimum: 1, maximum: 1000 },

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { normalizeBarcode } from '../../shared/barcode.ts';
 import { Chips } from '../components/Chips.tsx';
 import { Panel } from '../components/Panel.tsx';
+import { PhotoButton } from '../components/PhotoButton.tsx';
 import { ScanButton } from '../components/ScanButton.tsx';
 import { readTags, UNITS, type ProductDraft, type ProductProblem, type UnitName } from '../draft.ts';
 import { locale, t } from '../i18n.ts';
@@ -14,12 +15,14 @@ interface Props {
   active: boolean;
   busy: boolean;
   saving: boolean;
+  uploading: boolean;
   problem: ProductProblem | null;
   message: Message | undefined;
   /** Notices about the data, shown above the fields. */
   children?: ReactNode;
   onChange: (values: Partial<ProductDraft>) => void;
   onBarcode: (barcode: string) => void;
+  onPhoto: (file: File) => void;
   onEdit: () => void;
   onSave: () => void;
   /** Absent for a new product. */
@@ -76,7 +79,7 @@ function Amounts({ draft }: { draft: ProductDraft }) {
   );
 }
 
-function Fields({ draft, active, problem, onChange, onBarcode }: Props) {
+function Fields({ draft, active, problem, uploading, onChange, onBarcode, onPhoto }: Props) {
   const invalid = (field: ProductProblem) => problem === field || undefined;
   const typedBarcode = draft.barcodeText.trim();
 
@@ -97,7 +100,7 @@ function Fields({ draft, active, problem, onChange, onBarcode }: Props) {
   return (
     <>
       <div className="product">
-        <Thumb key={draft.imageUrl} url={draft.imageUrl} />
+        <PhotoButton key={draft.imageUrl} url={draft.imageUrl} busy={uploading} onPhoto={onPhoto} />
         <div className="with-button">
           <input
             className="mono"

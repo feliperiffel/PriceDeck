@@ -1,11 +1,13 @@
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { normalizeBarcode } from '../shared/barcode.ts';
-import type { CaptureMethod, DiagnosticEntry, Me, SaveRequest, ScanResult } from '../shared/types.ts';
+import type { CaptureMethod, DiagnosticEntry, Me, SaveRequest, RecentRequest, ScanResult } from '../shared/types.ts';
 import { VERSION } from '../shared/version.ts';
 import { CatalogError, CatalogService } from './catalog.ts';
 import type { Db } from './db.ts';
+import { DataService, type DataQuery } from './data.ts';
 import type { LookupService } from './lookup.ts';
+import { isJpeg, PhotoService } from './photos.ts';
 import { RecentService } from './recent.ts';
 import { saveSchema } from './save-schema.ts';
 import { currentUser } from './users.ts';
@@ -13,6 +15,7 @@ import { currentUser } from './users.ts';
 /** The only address Home Assistant uses to reach an app through ingress. */
 const INGRESS_IP = '172.30.32.2';
 const DIAGNOSTIC = 'diagnostic';
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
 const CSP = [
   "default-src 'self'",
@@ -66,24 +69,28 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
 
   app.get('/api/recent', async (request) => recent.list(currentUser(db, request.headers).id));
 
-  app.post<{ Body: { barcode?: string; productId?: string } }>(
+  app.post<{ Body: RecentRequest }>(
     '/api/recent',
     {
       schema: {
         body: {
           type: 'object',
-          properties: { barcode: { type: 'string', maxLength: 32 }, productId: { type: 'string', maxLength: 64 } },
+          properties: { barcode: { type: 'string', maxLength: 32 }, productId: { type: 'string', maxLength: 64 }, groupId: { type: 'string', maxLength: 64 } },
+          oneOf: [{ required: ['barcode'] }, { required: ['productId'] }, { required: ['groupId'] }],
         },
       },
     },
     async (request, reply) => {
       const userId = currentUser(db, request.headers).id;
-      const { productId } = request.body;
-      if (productId) {
-        if (!catalog.product(productId, userId)) return reply.code(404).send({ error: 'NOT_FOUND' });
-        recent.addProduct(userId, productId);
+      const item = request.body;
+      if ('productId' in item) {
+        if (!catalog.product(item.productId, userId)) return reply.code(404).send({ error: 'NOT_FOUND' });
+        recent.addProduct(userId, item.productId);
+      } else if ('groupId' in item) {
+        if (!catalog.groupSummary(item.groupId)) return reply.code(404).send({ error: 'NOT_FOUND' });
+        recent.addGroup(userId, item.groupId);
       } else {
-        const barcode = normalizeBarcode(request.body.barcode ?? '');
+        const barcode = normalizeBarcode(item.barcode);
         if (!barcode) return reply.code(400).send({ error: 'INVALID_BARCODE' });
         const existing = catalog.findByBarcode(barcode, userId);
         if (existing) recent.addProduct(userId, existing.id);
@@ -131,6 +138,54 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
       if (!(error instanceof CatalogError)) throw error;
       return reply.code(error.code === 'INVALID' ? 400 : 409).send({ error: error.code });
     }
+  });
+
+  const photos = new PhotoService(db);
+  app.addContentTypeParser('image/jpeg', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
+
+  app.post('/api/photos', { bodyLimit: MAX_PHOTO_BYTES }, async (request, reply) => {
+    if (!isJpeg(request.body)) return reply.code(400).send({ error: 'INVALID' });
+    return { url: photos.add(request.body, currentUser(db, request.headers).id) };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/photos/:id', async (request, reply) => {
+    const photo = photos.get(request.params.id);
+    if (!photo) return reply.code(404).send({ error: 'NOT_FOUND' });
+    // A new photo gets a new address, so this one never changes.
+    return reply.header('Cache-Control', 'private, max-age=31536000, immutable').type('image/jpeg').send(photo);
+  });
+
+  const data = new DataService(db);
+  const dataSchema = {
+    querystring: {
+      type: 'object',
+      properties: {
+        search: { type: 'string', maxLength: 100 },
+        sort: { type: 'string', maxLength: 64 },
+        descending: { type: 'boolean' },
+        page: { type: 'integer', minimum: 0, maximum: 1_000_000, default: 0 },
+      },
+    },
+  };
+  interface DataRoute {
+    Params: { table: string };
+    Querystring: DataQuery & { page: number };
+  }
+
+  app.get('/api/data', async () => data.tables());
+
+  app.get<DataRoute>('/api/data/:table', { schema: dataSchema }, async (request, reply) =>
+    data.page(request.params.table, request.query, request.query.page) ?? reply.code(404).send({ error: 'NOT_FOUND' }),
+  );
+
+  app.get<DataRoute>('/api/data/:table/csv', { schema: dataSchema }, async (request, reply) => {
+    const csv = data.csv(request.params.table, request.query);
+    if (csv === null) return reply.code(404).send({ error: 'NOT_FOUND' });
+    // The table exists, so its name is safe in a header.
+    return reply
+      .header('Content-Disposition', `attachment; filename="pricedeck-${request.params.table}.csv"`)
+      .type('text/csv; charset=utf-8')
+      .send(csv);
   });
 
   app.get('/api/diagnostics', async (): Promise<DiagnosticEntry[]> => {

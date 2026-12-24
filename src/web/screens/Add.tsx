@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LookupProduct, ProductDetail, ProductSummary, ScanResult } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { useDesktop } from '../desktop.ts';
 import { ProductCard } from '../components/ProductCard.tsx';
 import { SearchBar } from '../components/SearchBar.tsx';
 import { emptyProduct, withSourceData, type ProductDraft } from '../draft.ts';
@@ -38,11 +39,13 @@ export function Add({ active, taps, request }: { active: boolean; taps: number; 
   const [openFailed, setOpenFailed] = useState(false);
   const unsaved = useRef(false);
   const nextKey = useRef(0);
+  const desktop = useDesktop();
 
   function scanAgain() {
     unsaved.current = false;
     setOpened(null);
-    setScanRequest((count) => count + 1);
+    // A computer is not held in front of the product, so there the camera waits for its button.
+    if (!desktop) setScanRequest((count) => count + 1);
   }
 
   useEffect(() => {

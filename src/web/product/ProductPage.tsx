@@ -11,6 +11,7 @@ import { locale, t } from '../i18n.ts';
 import type { Lists } from '../lists.ts';
 import type { Opened } from '../screens/Add.tsx';
 import type { Message } from '../screens/parts.tsx';
+import { reducePhoto } from '../photo.ts';
 import { uuid } from '../uuid.ts';
 import { clashes, GroupEditor, GroupSummary, proposeGroup } from './GroupPanel.tsx';
 import { PriceHistory } from './PriceHistory.tsx';
@@ -58,6 +59,8 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
   const [note, setNote] = useState('');
   const [messages, setMessages] = useState<Partial<Record<Part, Message>>>({});
   const [sending, setSending] = useState<Part | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const busy = sending !== null || uploading;
   /** Changes after each save, so a new form starts empty. */
   const [sent, setSent] = useState(0);
   const lastTry = useRef<Partial<Record<Part, { body: string; opId: string; observedAt: string }>>>({});
@@ -176,6 +179,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
       await api.deletePrice(entry.id);
       report('price');
       await loadDetails();
+      void lists.reload();
     } catch {
       report('price', { text: t.failed, ok: false });
     }
@@ -206,6 +210,19 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
     }
   }
 
+  async function addPhoto(file: File) {
+    setUploading(true);
+    report('product');
+    try {
+      const imageUrl = await api.addPhoto(await reducePhoto(file));
+      setDraft((before) => ({ ...before, imageUrl }));
+    } catch {
+      report('product', { text: t.photoFailed, ok: false });
+    } finally {
+      setUploading(false);
+    }
+  }
+
   function cancel(part: 'product' | 'group') {
     setDraft((before) => (part === 'group' ? { ...before, groupName: initial.groupName } : { ...initial, groupName: before.groupName }));
     setProblem(null);
@@ -223,113 +240,119 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
   const offered = suggestion && ((!current.name && suggestion.name) || (!quantity && suggestion.quantity)) ? suggestion : null;
 
   return (
-    <>
-      <ProductPanel
-        draft={current}
-        editing={editing.product}
-        rating={{ average: saved?.avgRating ?? null, count: saved?.ratingCount ?? 0 }}
-        active={active}
-        busy={sending !== null}
-        saving={sending === 'product'}
-        problem={problem}
-        message={messages.product}
-        onChange={change}
-        onBarcode={addBarcode}
-        onEdit={() => setEditing((all) => ({ ...all, product: true }))}
-        onSave={() => save('product')}
-        onCancel={saved ? () => cancel('product') : undefined}
-      >
-        {!opened.existing && !saved && !opened.found && !current.name && <p className="muted">{t.fillIn}</p>}
-        {barcodeOwner && (
-          <div className="hint">
-            <p>{t.belongsTo} <strong>{barcodeOwner.name}</strong></p>
-            <button type="button" onClick={() => onProduct(barcodeOwner.id)}>{t.open}</button>
-          </div>
-        )}
-        {offered && (
-          <div className="hint">
-            <p>
-              {t.doubtful}{' '}
-              <strong>
-                {[offered.name, offered.quantity && formatQuantity(offered.quantity.packageQty, offered.quantity.packCount, offered.quantity.baseUnit, locale)]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </strong>
-            </p>
-            <button type="button" onClick={() => change(withSourceData(draft, offered))}>{t.useThis}</button>
-          </div>
-        )}
-      </ProductPanel>
-
-      {editing.group || !saved ? (
-        <GroupEditor
+    <div className="product-page">
+      <div>
+        <ProductPanel
           draft={current}
-          initial={initial}
-          isSaved={isSaved}
-          groups={groups}
-          invalid={problem === 'group'}
-          busy={sending !== null}
-          saving={sending === 'group'}
-          message={messages.group}
-          onChoose={(groupName) => {
-            setGroupTouched(true);
-            report('group');
-            change({ groupName });
+          editing={editing.product}
+          rating={{ average: saved?.avgRating ?? null, count: saved?.ratingCount ?? 0 }}
+          active={active}
+          busy={busy}
+          saving={sending === 'product'}
+          problem={problem}
+          message={messages.product}
+          onChange={change}
+          uploading={uploading}
+          onBarcode={addBarcode}
+          onPhoto={addPhoto}
+          onEdit={() => setEditing((all) => ({ ...all, product: true }))}
+          onSave={() => save('product')}
+          onCancel={saved ? () => cancel('product') : undefined}
+        >
+          {!opened.existing && !saved && !opened.found && !current.name && <p className="muted">{t.fillIn}</p>}
+          {barcodeOwner && (
+            <div className="hint">
+              <p>{t.belongsTo} <strong>{barcodeOwner.name}</strong></p>
+              <button type="button" onClick={() => onProduct(barcodeOwner.id)}>{t.open}</button>
+            </div>
+          )}
+          {offered && (
+            <div className="hint">
+              <p>
+                {t.doubtful}{' '}
+                <strong>
+                  {[offered.name, offered.quantity && formatQuantity(offered.quantity.packageQty, offered.quantity.packCount, offered.quantity.baseUnit, locale)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </strong>
+              </p>
+              <button type="button" onClick={() => change(withSourceData(draft, offered))}>{t.useThis}</button>
+            </div>
+          )}
+        </ProductPanel>
+
+        {editing.group || !saved ? (
+          <GroupEditor
+            draft={current}
+            initial={initial}
+            isSaved={isSaved}
+            groups={groups}
+            invalid={problem === 'group'}
+            busy={busy}
+            saving={sending === 'group'}
+            message={messages.group}
+            onChoose={(groupName) => {
+              setGroupTouched(true);
+              report('group');
+              change({ groupName });
+            }}
+            onSave={() => save('group')}
+            onCancel={saved ? () => cancel('group') : undefined}
+          />
+        ) : (
+          <GroupSummary
+            name={current.groupName}
+            prices={details?.groupPrices ?? []}
+            productId={productId}
+            onProduct={onProduct}
+            onEdit={() => setEditing((all) => ({ ...all, group: true }))}
+          />
+        )}
+
+      </div>
+      <div>
+        <PricePanel
+          price={price}
+          storeName={storeName}
+          stores={stores}
+          product={current}
+          busy={busy}
+          sending={sending === 'price'}
+          message={messages.price}
+          onChange={(values) => {
+            report('price');
+            setPrice((before) => ({ ...before, ...values }));
           }}
-          onSave={() => save('group')}
-          onCancel={saved ? () => cancel('group') : undefined}
+          onStore={(name) => {
+            report('price');
+            setStore(name);
+          }}
+          onProblem={(found) => report('price', { text: t.problems[found], ok: false })}
+          onSend={sendPrice}
         />
-      ) : (
-        <GroupSummary
-          name={current.groupName}
-          prices={details?.groupPrices ?? []}
-          productId={productId}
-          onProduct={onProduct}
-          onEdit={() => setEditing((all) => ({ ...all, group: true }))}
+
+        <RatingPanel
+          key={sent}
+          rating={rating}
+          average={saved?.avgRating ?? null}
+          history={details?.ratings ?? []}
+          note={note}
+          busy={busy}
+          sending={sending === 'rating'}
+          message={messages.rating}
+          onRating={(value) => {
+            report('rating');
+            setRating(value);
+          }}
+          onNote={setNote}
+          onSend={sendRating}
         />
-      )}
 
-      <PricePanel
-        price={price}
-        storeName={storeName}
-        stores={stores}
-        product={current}
-        busy={sending !== null}
-        sending={sending === 'price'}
-        message={messages.price}
-        onChange={(values) => {
-          report('price');
-          setPrice((before) => ({ ...before, ...values }));
-        }}
-        onStore={(name) => {
-          report('price');
-          setStore(name);
-        }}
-        onProblem={(found) => report('price', { text: t.problems[found], ok: false })}
-        onSend={sendPrice}
-      />
+        {details && <PriceHistory history={details.history} baseUnit={details.product.baseUnit} onRemove={removePrice} />}
 
-      <RatingPanel
-        key={sent}
-        rating={rating}
-        average={saved?.avgRating ?? null}
-        history={details?.ratings ?? []}
-        note={note}
-        busy={sending !== null}
-        sending={sending === 'rating'}
-        message={messages.rating}
-        onRating={(value) => {
-          report('rating');
-          setRating(value);
-        }}
-        onNote={setNote}
-        onSend={sendRating}
-      />
-
-      {details && <PriceHistory history={details.history} baseUnit={details.product.baseUnit} onRemove={removePrice} />}
-
-      {onLeave && <button type="button" onClick={leave} disabled={sending !== null}>{t.anotherProduct}</button>}
-    </>
+        {onLeave && <button type="button" onClick={leave} disabled={busy}>{t.anotherProduct}</button>}
+      </div>
+    </div>
   );
 }
 

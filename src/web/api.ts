@@ -1,6 +1,6 @@
 import type {
-  CaptureMethod, DiagnosticEntry, Group, GroupView, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
-  SaveRequest, ScanResult, Store,
+  CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupView, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
+  RecentRequest, SaveRequest, ScanResult, Store,
 } from '../shared/types.ts';
 
 /** code is the error sent by the server, or null when it could not be reached. */
@@ -35,6 +35,20 @@ function post<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+export interface DataQuery {
+  search: string;
+  sort?: string;
+  descending?: boolean;
+}
+
+function dataParams({ search, sort, descending }: DataQuery): string {
+  return new URLSearchParams({ search, ...(sort && { sort, descending: String(!!descending) }) }).toString();
+}
+
+export function dataCsvUrl(table: string, query: DataQuery): string {
+  return `./api/data/${table}/csv?${dataParams(query)}`;
+}
+
 export const api = {
   me: () => call<Me>('me'),
   stores: () => call<Store[]>('stores'),
@@ -42,11 +56,16 @@ export const api = {
   scan: (barcode: string) => call<ScanResult>(`scan/${barcode}`),
   search: (text: string) => call<ProductSummary[]>(`products?q=${encodeURIComponent(text)}`),
   recent: () => call<RecentItem[]>('recent'),
-  addRecent: (item: { barcode: string } | { productId: string }) => post<RecentItem[]>('recent', item),
+  addRecent: (item: RecentRequest) => post<RecentItem[]>('recent', item),
   history: (id: string) => call<ProductHistory>(`products/${id}/history`),
   group: (id: string) => call<GroupView>(`groups/${id}`),
   deletePrice: (id: string) => call<void>(`prices/${id}`, { method: 'DELETE' }),
   product: (id: string) => call<ProductView>(`products/${id}`),
+  /** Returns the address of the photo. */
+  addPhoto: async (jpeg: Blob) =>
+    (await call<{ url: string }>('photos', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })).url,
+  dataTables: () => call<DataTable[]>('data'),
+  dataPage: (table: string, query: DataQuery, page: number) => call<DataPage>(`data/${table}?${dataParams(query)}&page=${page}`),
   save: (request: SaveRequest) => post<ProductView>('save', request),
   diagnostics: () => call<DiagnosticEntry[]>('diagnostics'),
   clearDiagnostics: () => call<void>('diagnostics', { method: 'DELETE' }),

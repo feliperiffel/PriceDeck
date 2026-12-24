@@ -114,10 +114,21 @@ export interface ProductSummary {
   best: PriceView | null;
 }
 
-/** Something the person looked up. An unregistered barcode has no product, only what the sources said. */
+/** A group and its best current price. */
+export interface GroupSummary {
+  id: string;
+  name: string;
+  productCount: number;
+  best: PriceView | null;
+}
+
+/** Something the person looked up. For an unregistered barcode there is only what the sources said. */
 export type RecentItem =
-  | { product: ProductSummary }
-  | { product: null; barcode: string; name: string | null; imageUrl: string | null };
+  | { kind: 'product'; product: ProductSummary }
+  | { kind: 'group'; group: GroupSummary }
+  | { kind: 'unknown'; barcode: string; name: string | null; imageUrl: string | null };
+
+export type RecentRequest = { barcode: string } | { productId: string } | { groupId: string };
 
 export interface PriceEntry {
   id: string;
@@ -220,6 +231,21 @@ export interface ProductHistory extends ProductView {
   history: PriceEntry[];
   /** Every rating, newest first. */
   ratings: RatingEntry[];
+}
+
+/** A table of the database, or a view, which is calculated from the tables. */
+export interface DataTable {
+  name: string;
+  isView: boolean;
+  rows: number;
+}
+
+export interface DataPage {
+  columns: string[];
+  rows: (string | number | null)[][];
+  /** Rows found, in all pages. */
+  total: number;
+  pageSize: number;
 }
 
 export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'INVALID';

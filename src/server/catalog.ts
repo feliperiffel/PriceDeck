@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fold } from '../shared/text.ts';
 import type { BaseUnit } from '../shared/quantity.ts';
 import type {
-  Group, GroupView, PriceEntry, PriceView, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
+  Group, GroupSummary, GroupView, PriceEntry, PriceView, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
 
@@ -147,6 +147,14 @@ export class CatalogService {
               },
       };
     });
+  }
+
+  /** Null when the group no longer exists. */
+  groupSummary(id: string): GroupSummary | null {
+    const row = this.db
+      .prepare('SELECT id, name, (SELECT count(*) FROM product_group_members WHERE group_id = g.id) AS productCount FROM product_groups g WHERE id = ?')
+      .get(id) as Omit<GroupSummary, 'best'> | undefined;
+    return row ? { ...row, best: this.groupPrices(id)[0] ?? null } : null;
   }
 
   group(id: string): GroupView | null {

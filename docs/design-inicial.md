@@ -343,6 +343,14 @@ CREATE UNIQUE INDEX uq_list_open_group ON list_items (group_id)
 
 -- Apoio --------------------------------------------------------------------
 
+-- Fotos tiradas por uma pessoa. O produto aponta para elas: image_url = 'api/photos/<id>'.
+CREATE TABLE photos (
+  id          TEXT PRIMARY KEY,
+  data        BLOB NOT NULL,                   -- JPEG, já reduzido pelo navegador
+  created_by  TEXT NOT NULL REFERENCES users (id),
+  created_at  TEXT NOT NULL
+);
+
 CREATE TABLE documents (                       -- preferências, cache, rascunhos
   collection  TEXT NOT NULL,
   key         TEXT NOT NULL,
@@ -412,6 +420,8 @@ LEFT JOIN product_ratings r ON r.product_id = c.product_id;
 - **Produto novo:** o app só preenche um grupo que já existe. Um grupo novo é criado pela pessoa, depois de procurar.
 - **Loja nova:** é criada pela pessoa junto com o primeiro preço, em euro. O mesmo nome, escrito de outro jeito, é a mesma loja.
 - **Conflito de código:** se o código já pertence a outro produto, nada é sobrescrito. O caso vai para `data_conflicts` e aparece no Menu.
+- **Foto:** é enviada quando é tirada. A que nenhum produto usa é apagada depois de 24 horas.
+- **Celular e desktop:** a partir de 900 px de largura, fora de telefones, o app usa o layout de desktop. Páginas criadas para o desktop, como Dados, não aparecem no celular.
 - **Preço antigo:** depois de 30 dias, aparece com aviso.
 - **Leitura automática:** só cria uma observação nova se o preço mudou ou se a última já for antiga.
 

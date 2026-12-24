@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.7
+
+- Search: tapping a group in the results also ends the search and brings the group to the top of
+  Recent, with its best price. Tap it there to compare its products.
+- Product photo: when adding or editing, tap the square to take a photo. If there is already one,
+  PriceDeck asks first.
+- Computers get their own layout: tabs on the left, and the product next to the search results.
+  Phones keep the same four tabs.
+- New Data page, only on computers: shows the tables of the database, with search, sorting and CSV
+  download. It cannot change anything.
+- The database is updated on the first start, and a copy of the old one is kept. To go back to an
+  older version, restore a backup.
+
 ## 0.3.6
 
 - The rating card shows every rating and note that was given, newest first, including the ones

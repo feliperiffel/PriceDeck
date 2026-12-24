@@ -5,7 +5,7 @@ import { openDb } from '../src/server/db.ts';
 import { LookupService } from '../src/server/lookup.ts';
 import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
 import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
-import type { Group, GroupView, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
+import type { DataPage, DataTable, Group, GroupView, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
 
 const COKE = '5449000000996';
 
@@ -218,27 +218,43 @@ describe('searching', () => {
     const juice = await save(request('Juice'));
     const headers = { 'x-remote-user-id': 'felipe' };
     const add = async (payload: object) => (await app.inject({ method: 'POST', url: '/api/recent', payload, headers })).json() as RecentItem[];
-    const names = (items: RecentItem[]) => items.map((item) => (item.product ? item.product.name : item.barcode));
+    const names = (items: RecentItem[]) => items.map((item) => (item.kind === 'product' ? item.product.name : item.kind === 'group' ? item.group.name : item.barcode));
 
     expect((await app.inject({ url: '/api/recent', headers })).json()).toEqual([]);
     expect(names(await add({ barcode: COKE }))).toEqual(['Coke']);
     expect(names(await add({ productId: juice.product.id }))).toEqual(['Juice', 'Coke']);
     const items = await add({ productId: coke.product.id });
     expect(names(items)).toEqual(['Coke', 'Juice']);
-    expect(items[0]!.product?.best).toMatchObject({ storeName: 'Lidl', price: 115 });
+    expect(items[0]).toMatchObject({ kind: 'product', product: { best: { storeName: 'Lidl', price: 115 } } });
     expect((await app.inject({ url: '/api/recent', headers: { 'x-remote-user-id': 'other' } })).json()).toEqual([]);
   });
 
   it('turns an unknown barcode into its product once it is registered', async () => {
     const { app, request, save } = await setup();
     const add = (payload: object) => app.inject({ method: 'POST', url: '/api/recent', payload });
-    expect((await add({ barcode: COKE })).json()).toEqual([{ product: null, barcode: COKE, name: null, imageUrl: null }]);
+    expect((await add({ barcode: COKE })).json()).toEqual([{ kind: 'unknown', barcode: COKE, name: null, imageUrl: null }]);
     const coke = await save(request('Coke', { product: { barcodes: [COKE] } }));
     await add({ productId: coke.product.id });
     const items = (await app.inject('/api/recent')).json() as RecentItem[];
-    expect(items.map((item) => item.product?.name)).toEqual(['Coke']);
+    expect(items).toMatchObject([{ kind: 'product', product: { name: 'Coke' } }]);
     expect((await add({ barcode: '123' })).statusCode).toBe(400);
     expect((await add({ productId: 'missing' })).statusCode).toBe(404);
+  });
+
+  it('keeps groups in the recent list until they no longer exist', async () => {
+    const { app, request, price, save } = await setup();
+    const juice = request('Juice', { price: price('Lidl', 115) });
+    const { product } = await save(juice);
+    const add = (payload: object) => app.inject({ method: 'POST', url: '/api/recent', payload });
+    await add({ groupId: product.group!.id });
+    expect((await add({ productId: product.id })).json()).toMatchObject([
+      { kind: 'product' },
+      { kind: 'group', group: { name: 'Suco de laranja', productCount: 1, best: { storeName: 'Lidl', productName: 'Juice', price: 115 } } },
+    ]);
+    expect((await add({ groupId: 'missing' })).statusCode).toBe(404);
+    expect((await add({})).statusCode).toBe(400);
+    await save({ ...juice, opId: randomUUID(), groupName: 'Another', price: undefined });
+    expect((await app.inject('/api/recent')).json()).toMatchObject([{ kind: 'product' }]);
   });
 
   it('lists the group with and without prices', async () => {
@@ -307,5 +323,52 @@ describe('prices', () => {
     expect(formatPpsu(3, 'un', 'EUR', 'en')).toBe('€0.03/un');
     expect(formatQuantity(1500, 1, 'ml', 'en')).toBe('1.5 L');
     expect(formatQuantity(330, 6, 'ml', 'en')).toBe('6 × 330 ml');
+  });
+});
+
+describe('photos', () => {
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+  it('keeps the photo of a product and removes the ones nobody uses', async () => {
+    const { app, db, request, save, count } = await setup();
+    const upload = (payload: Buffer) => app.inject({ method: 'POST', url: '/api/photos', payload, headers: { 'content-type': 'image/jpeg' } });
+    const { url } = (await upload(JPEG)).json() as { url: string };
+    const { product } = await save(request('Soap', { product: { imageUrl: url } }));
+    expect(product.imageUrl).toBe(url);
+    const photo = await app.inject(`/${url}`);
+    expect([photo.headers['content-type'], photo.rawPayload.equals(JPEG)]).toEqual(['image/jpeg', true]);
+
+    await upload(JPEG);
+    db.exec("UPDATE photos SET created_at = '2026-01-01T00:00:00.000Z'");
+    await upload(JPEG);
+    expect(count('photos')).toBe(2);
+    expect((await app.inject(`/${url}`)).statusCode).toBe(200);
+    expect((await upload(Buffer.from('<html></html>'))).statusCode).toBe(400);
+  });
+});
+
+describe('data', () => {
+  it('shows tables with names in place of ids', async () => {
+    const { app, request, price, save } = await setup();
+    await save(request('Água', { price: price('Lidl', 115) }));
+    await save(request('=Juice, "big"', { price: price('Tesco', 200) }));
+    const read = async (url: string) => (await app.inject(url)).json() as DataPage;
+    const cells = ({ columns, rows }: DataPage, name: string) => rows.map((row) => row[columns.indexOf(name)]);
+
+    const tables = (await app.inject('/api/data')).json() as DataTable[];
+    expect(tables).toContainEqual({ name: 'products', isView: false, rows: 2 });
+    expect(tables).toContainEqual({ name: 'group_prices', isView: true, rows: 2 });
+    for (const { name } of tables) expect((await app.inject(`/api/data/${name}`)).statusCode, name).toBe(200);
+
+    const sorted = await read('/api/data/price_observations?sort=price_regular&descending=true');
+    expect([cells(sorted, 'price_regular'), cells(sorted, 'source_id')]).toEqual([[200, 115], ['Tesco', 'Lidl']]);
+    expect(cells(await read('/api/data/price_observations?search=agua%20lidl'), 'product_id')).toEqual(['Água']);
+    expect((await read('/api/data/products?page=1'))).toMatchObject({ rows: [], total: 2 });
+    expect((await app.inject('/api/data/products%22;drop')).statusCode).toBe(404);
+
+    const csv = await app.inject('/api/data/products/csv?search=juice&sort=nothing');
+    expect(csv.headers['content-disposition']).toContain('pricedeck-products.csv');
+    expect(csv.body).toContain(`"'=Juice, ""big"""`);
+    expect(csv.body).not.toContain('Água');
   });
 });

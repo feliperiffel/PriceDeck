@@ -248,3 +248,48 @@ summary { min-height: 28px; font: 700 1.0625rem 'Plus Jakarta Sans Variable', sa
 details { display: block; }
 details > .entries { margin-top: 12px; }
 .past { opacity: 0.65; }
+
+.photo-button { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; padding: 0; border: 1px solid var(--violet); background: var(--bg); overflow: hidden; }
+.photo-button img { object-fit: contain; }
+.photo-button > img[src]:not([width]) { width: 100%; height: 100%; padding: 4px; background: #fff; }
+.thumb.card-icon { display: grid; place-items: center; border-style: solid; }
+dialog { width: min(calc(100% - 48px), 340px); padding: 20px; background: var(--surface); color: var(--text); border: 1px solid var(--iris); border-radius: 18px; }
+dialog::backdrop { background: #000a; }
+dialog p { font-size: 1.125rem; font-weight: 600; text-align: center; }
+
+/* On phones these only group the cards, which keep one column. */
+.detail, .product-page, .product-page > div { display: contents; }
+
+/* Wide screens: tabs on the left, and each column scrolls on its own. */
+.desktop { display: grid; grid-template: auto auto minmax(0, 1fr) / 208px minmax(0, 1fr); height: 100vh; height: 100dvh; scrollbar-color: var(--line) transparent; }
+.desktop * { scrollbar-width: thin; }
+.desktop > header, .desktop > .update { grid-column: 1 / -1; }
+.desktop > .update { grid-row: 2; width: 100%; max-width: none; margin: 0; padding: 12px 16px; }
+.desktop > nav { position: static; grid-area: 3 / 1; flex-direction: column; gap: 4px; padding: 12px; border: 0; border-right: 1px solid var(--line); }
+.desktop > nav button { display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 12px; min-height: 52px; padding: 8px 12px; border-radius: 10px; font-size: 1rem; }
+.desktop > nav button[aria-current] { background: #20243a; }
+.desktop > main { grid-area: 3 / 2; align-content: start; width: 100%; max-width: none; margin: 0; padding: 20px; overflow-y: auto; }
+.desktop > main:not(.split) > :not(.product-page) { width: 100%; max-width: 640px; }
+.desktop > main.split { grid-template: minmax(0, 1fr) / minmax(320px, 400px) minmax(0, 1fr); align-content: stretch; gap: 0; padding: 0; overflow: hidden; }
+.desktop .side-list { align-content: start; padding: 20px; overflow-y: auto; border-right: 1px solid var(--line); }
+.desktop .detail { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; padding: 20px; overflow-y: auto; }
+.desktop .product-page { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; gap: 16px; max-width: 1200px; }
+.desktop .product-page > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.desktop .product-card[aria-current] { border-color: var(--violet); background: #20243a; }
+
+.desktop > main.data { grid-template-columns: 280px minmax(0, 1fr); }
+.tables { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.tables button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; background: none; font-weight: 400; text-align: left; }
+.tables button .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tables button[aria-current] { background: #20243a; color: var(--iris); }
+.table-view { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px; }
+.table-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: separate; border-spacing: 0; font-size: 0.875rem; }
+th { position: sticky; top: 0; padding: 0; background: var(--surface); border-bottom: 1px solid var(--line); text-align: left; }
+th button { min-height: 40px; width: 100%; padding: 6px 12px; border: 0; border-radius: 0; background: none; color: var(--muted); font: 500 0.8125rem 'JetBrains Mono Variable', monospace; text-align: left; white-space: nowrap; place-items: center start; }
+th[aria-sort] button { color: var(--iris); }
+td { max-width: 260px; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.number { text-align: right; font-variant-numeric: tabular-nums; }
+.pager { display: flex; align-items: center; gap: 10px; }
+.pager small { flex: 1; }
+.pager button { min-height: 40px; }
