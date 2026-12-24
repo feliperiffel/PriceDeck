@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -94,6 +94,25 @@ describe('api', () => {
     const app = buildApp({ db, lookup, allowAnyClient: false });
     expect((await app.inject('/api/me')).statusCode).toBe(403);
     expect((await app.inject({ url: '/api/me', remoteAddress: '172.30.32.2' })).statusCode).toBe(200);
+  });
+
+  it('never lets a phone keep an old page, only the named assets', async () => {
+    const webRoot = mkdtempSync(join(tmpdir(), 'pricedeck-web-'));
+    try {
+      mkdirSync(join(webRoot, 'assets'));
+      writeFileSync(join(webRoot, 'index.html'), '<p>page</p>');
+      writeFileSync(join(webRoot, 'assets', 'index-abc.js'), '1');
+      const { db, lookup } = setup({});
+      const app = buildApp({ db, lookup, webRoot, allowAnyClient: true });
+      const cache = async (url: string) => (await app.inject(url)).headers['cache-control'];
+      expect(await cache('/')).toBe('no-store');
+      expect(await cache('/api/me')).toBe('no-store');
+      expect(await cache('/assets/index-abc.js')).toContain('immutable');
+      expect(await cache('/assets/missing.js')).toBe('no-store');
+      await app.close();
+    } finally {
+      rmSync(webRoot, { recursive: true, force: true });
+    }
   });
 
   it('records, lists and clears diagnostics', async () => {

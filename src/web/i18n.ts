@@ -110,6 +110,8 @@ const en = {
   deletePriceConfirm: 'Delete this price? The one before it in this store becomes the current price.',
   crashed: 'Something went wrong',
   reload: 'Reload',
+  newVersion: 'PriceDeck was updated to',
+  update: 'Load it',
 };
 
 type Messages = typeof en;
@@ -226,6 +228,8 @@ const pt: Messages = {
   deletePriceConfirm: 'Apagar este preço? O anterior desta loja passa a ser o atual.',
   crashed: 'Algo deu errado',
   reload: 'Recarregar',
+  newVersion: 'O PriceDeck foi atualizado para',
+  update: 'Carregar',
 };
 
 const isPortuguese = navigator.language.toLowerCase().startsWith('pt');

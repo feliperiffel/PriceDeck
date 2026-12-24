@@ -1,4 +1,4 @@
-import { VERSION } from '../version.ts';
+import { VERSION } from '../../shared/version.ts';
 import { ConnectorError, type Fetch } from './types.ts';
 
 const TIMEOUT_MS = 8000;

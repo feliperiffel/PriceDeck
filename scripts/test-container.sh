@@ -22,6 +22,7 @@ start; wait_up
 check "ingress address is accepted" "$(as 172.30.32.2 "fetch('$URL/api/me').then(r=>console.log(r.status))")" 200
 check "other containers are refused" "$(as 172.30.33.20 "fetch('$URL/').then(r=>console.log(r.status))")" 403
 check "page is served" "$(as 172.30.32.2 "fetch('$URL/').then(r=>r.text()).then(t=>console.log(t.includes('id=\"root\"')))")" true
+check "page is never kept by the browser" "$(as 172.30.32.2 "fetch('$URL/').then(r=>console.log(r.headers.get('cache-control')))")" no-store
 check "lookup answers (found: $FOUND)" "$(as 172.30.32.2 "fetch('$URL/api/diagnostics',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({barcode:'5449000000996',method:'typed'})}).then(r=>r.json()).then(j=>console.log(j.complete))")" $FOUND
 STORE="$(as 172.30.32.2 "fetch('$URL/api/stores').then(r=>r.json()).then(j=>console.log(j[0].id))")"
 SAVE="{opId:crypto.randomUUID(),productId:crypto.randomUUID(),observedAt:new Date().toISOString(),groupName:'Test',product:{name:'Test',brand:null,imageUrl:null,baseUnit:'g',packageQty:500,packCount:1,soldByWeight:false,tags:[],barcode:null,editedFields:[]},price:{storeId:'$STORE',regular:100,requiresLoyalty:false,deposit:0}}"

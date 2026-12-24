@@ -2,13 +2,13 @@ import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { normalizeBarcode } from '../shared/barcode.ts';
 import type { CaptureMethod, DiagnosticEntry, Me, SaveRequest, ScanResult } from '../shared/types.ts';
+import { VERSION } from '../shared/version.ts';
 import { CatalogError, CatalogService } from './catalog.ts';
 import type { Db } from './db.ts';
 import type { LookupService } from './lookup.ts';
 import { RecentService } from './recent.ts';
 import { saveSchema } from './save-schema.ts';
 import { currentUser } from './users.ts';
-import { VERSION } from './version.ts';
 
 /** The only address Home Assistant uses to reach an app through ingress. */
 const INGRESS_IP = '172.30.32.2';
@@ -43,6 +43,8 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
   app.addHook('onRequest', async (request, reply) => {
     const ip = request.socket.remoteAddress?.replace('::ffff:', '');
     if (!allowAnyClient && ip !== INGRESS_IP) return reply.code(403).send({ error: 'FORBIDDEN' });
+    // Without this, browsers guess how long to keep the page and may show an old version after an update.
+    reply.header('Cache-Control', 'no-store');
     reply.header('Content-Security-Policy', CSP);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
@@ -179,7 +181,16 @@ export function buildApp({ db, lookup, webRoot, allowAnyClient, logger = false }
     return reply.code(204).send();
   });
 
-  if (webRoot) app.register(fastifyStatic, { root: webRoot, cacheControl: false });
+  if (webRoot) {
+    app.register(fastifyStatic, {
+      root: webRoot,
+      cacheControl: false,
+      setHeaders: (reply, path) => {
+        // The name of each asset changes with its content, so these can be kept forever.
+        if (/[\\/]assets[\\/]/.test(path)) reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+      },
+    });
+  }
 
   return app;
 }

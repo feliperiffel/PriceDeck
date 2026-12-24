@@ -215,3 +215,4 @@ nav svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-wi
 .scan-actions > :first-child { margin-right: auto; }
 .round { flex: none; width: 48px; padding: 0; border-radius: 50%; }
 .scan-popup .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; }
+.update { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 560px; margin: 12px auto 0; padding: 0 16px; }

@@ -4,7 +4,7 @@ import { openFacts } from './connectors/open-facts.ts';
 import { upcItemDb } from './connectors/upcitemdb.ts';
 import { openDb } from './db.ts';
 import { LookupService } from './lookup.ts';
-import { VERSION } from './version.ts';
+import { VERSION } from '../shared/version.ts';
 
 const dev = process.env['PRICEDECK_DEV'] === '1';
 const dataDir = process.env['PRICEDECK_DATA'] ?? '/data';

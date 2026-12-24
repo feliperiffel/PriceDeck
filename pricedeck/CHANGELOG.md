@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Fixed: phones could keep showing the old screens after an update.
+- When PriceDeck is updated while it is open, it offers to load the new version.
+
 ## 0.3.1
 
 - Search: scanning a product no longer leaves the screen. It goes to the top of Recent, with the

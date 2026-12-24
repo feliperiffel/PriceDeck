@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Me } from '../shared/types.ts';
+import { VERSION } from '../shared/version.ts';
 import { api } from './api.ts';
 import { t } from './i18n.ts';
 import { Add, type OpenRequest } from './screens/Add.tsx';
@@ -24,7 +25,13 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
 
   useEffect(() => {
-    api.me().then(setMe, () => undefined);
+    const load = () => {
+      if (!document.hidden) api.me().then(setMe, () => undefined);
+    };
+    load();
+    // Phones keep the page open in the background, even while the app is updated.
+    document.addEventListener('visibilitychange', load);
+    return () => document.removeEventListener('visibilitychange', load);
   }, []);
 
   function open(name: Tab) {
@@ -39,6 +46,12 @@ export function App() {
         <h1>{t.tabs[tab]}</h1>
         {me && <span className="avatar" role="img" aria-label={me.displayName}>{initials(me.displayName)}</span>}
       </header>
+      {me && me.version !== VERSION && (
+        <div className="update" role="status">
+          <span>{t.newVersion} {me.version}</span>
+          <button type="button" className="primary" onClick={() => window.location.reload()}>{t.update}</button>
+        </div>
+      )}
       {/* Screens stay mounted, so changing tabs does not lose what was typed. */}
       <main hidden={tab !== 'search'}>
         <Search
