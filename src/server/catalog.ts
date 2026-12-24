@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fold } from '../shared/text.ts';
 import type { BaseUnit } from '../shared/quantity.ts';
 import type {
-  Group, GroupView, PriceEntry, PriceView, ProductDetail, ProductHistory, ProductSummary, ProductView, SaveError, SaveRequest, Store,
+  Group, GroupView, PriceEntry, PriceView, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
 
@@ -181,15 +181,18 @@ export class CatalogService {
       .all(productId, limit) as unknown as (Omit<PriceEntry, 'requiresLoyalty'> & { requiresLoyalty: number })[];
     const ratings = this.db
       .prepare(
-        `SELECT userName, rating, note, recordedAt FROM (
-           SELECT u.display_name AS userName, f.rating, f.note, f.recorded_at AS recordedAt,
-                  row_number() OVER (PARTITION BY f.user_id ORDER BY f.recorded_at DESC, f.rowid DESC) AS rn
-           FROM product_feedback f JOIN users u ON u.id = f.user_id
-           WHERE f.product_id = ?
-         ) WHERE rn = 1 ORDER BY userName`,
+        `SELECT f.id, u.display_name AS userName, f.rating, f.note, f.recorded_at AS recordedAt,
+                row_number() OVER (PARTITION BY f.user_id ORDER BY f.recorded_at DESC, f.rowid DESC) = 1 AS isCurrent
+         FROM product_feedback f JOIN users u ON u.id = f.user_id
+         WHERE f.product_id = ?
+         ORDER BY f.recorded_at DESC, f.rowid DESC LIMIT ?`,
       )
-      .all(productId) as unknown as ProductHistory['ratings'];
-    return { ...view, history: history.map((entry) => ({ ...entry, requiresLoyalty: entry.requiresLoyalty === 1 })), ratings };
+      .all(productId, limit) as unknown as (Omit<RatingEntry, 'isCurrent'> & { isCurrent: number })[];
+    return {
+      ...view,
+      history: history.map((entry) => ({ ...entry, requiresLoyalty: entry.requiresLoyalty === 1 })),
+      ratings: ratings.map((entry) => ({ ...entry, isCurrent: entry.isCurrent === 1 })),
+    };
   }
 
   /** A wrong price stops counting but stays in the database. Returns false when it does not exist. */

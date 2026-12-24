@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- The rating card shows every rating and note that was given, newest first, including the ones
+  given before this version. The average still uses only the latest rating of each person.
+
 ## 0.3.5
 
 - Search: tapping a result ends the search and brings the product to the top of Recent, the same as

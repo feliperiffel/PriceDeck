@@ -136,6 +136,16 @@ export interface PriceEntry {
   userName: string | null;
 }
 
+export interface RatingEntry {
+  id: string;
+  userName: string;
+  rating: number;
+  note: string | null;
+  recordedAt: string;
+  /** The latest of this person. Only these count in the average. */
+  isCurrent: boolean;
+}
+
 export interface GroupView {
   id: string;
   name: string;
@@ -208,8 +218,8 @@ export interface ProductView {
 export interface ProductHistory extends ProductView {
   /** Newest first. */
   history: PriceEntry[];
-  /** The latest rating of each person. */
-  ratings: { userName: string; rating: number; note: string | null; recordedAt: string }[];
+  /** Every rating, newest first. */
+  ratings: RatingEntry[];
 }
 
 export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'INVALID';

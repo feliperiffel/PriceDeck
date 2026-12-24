@@ -13,7 +13,7 @@ import type { Opened } from '../screens/Add.tsx';
 import type { Message } from '../screens/parts.tsx';
 import { uuid } from '../uuid.ts';
 import { clashes, GroupEditor, GroupSummary, proposeGroup } from './GroupPanel.tsx';
-import { History } from './History.tsx';
+import { PriceHistory } from './PriceHistory.tsx';
 import { findStore, PricePanel } from './PricePanel.tsx';
 import { ProductPanel } from './ProductPanel.tsx';
 import { RatingPanel } from './RatingPanel.tsx';
@@ -312,6 +312,8 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
       <RatingPanel
         key={sent}
         rating={rating}
+        average={saved?.avgRating ?? null}
+        history={details?.ratings ?? []}
         note={note}
         busy={sending !== null}
         sending={sending === 'rating'}
@@ -324,7 +326,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
         onSend={sendRating}
       />
 
-      {details && <History history={details.history} ratings={details.ratings} baseUnit={details.product.baseUnit} onRemove={removePrice} />}
+      {details && <PriceHistory history={details.history} baseUnit={details.product.baseUnit} onRemove={removePrice} />}
 
       {onLeave && <button type="button" onClick={leave} disabled={sending !== null}>{t.anotherProduct}</button>}
     </>

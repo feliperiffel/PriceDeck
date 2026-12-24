@@ -266,15 +266,18 @@ describe('searching', () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/prices/none' })).statusCode).toBe(404);
   });
 
-  it('shows the latest rating of each person', async () => {
+  it('keeps every rating and averages only the latest of each person', async () => {
     const { app, request, save } = await setup();
     const juice = request('Juice', { feedback: { rating: 2, note: 'old' } });
     await save(juice);
     const again = (rating: number) => ({ opId: randomUUID(), productId: juice.productId, observedAt: new Date().toISOString(), feedback: { rating } }) as SaveRequest;
     await save(again(4));
     await save(again(5), 'other');
-    const { ratings } = (await app.inject(`/api/products/${juice.productId}/history`)).json() as ProductHistory;
-    expect(ratings.map((entry) => entry.rating).sort()).toEqual([4, 5]);
+    const { ratings, product } = (await app.inject(`/api/products/${juice.productId}/history`)).json() as ProductHistory;
+    expect(ratings.map((entry) => [entry.rating, entry.note, entry.isCurrent])).toEqual([
+      [5, null, true], [4, null, true], [2, 'old', false],
+    ]);
+    expect(product).toMatchObject({ avgRating: 4.5, ratingCount: 2 });
   });
 });
 

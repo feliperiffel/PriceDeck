@@ -247,3 +247,4 @@ summary { min-height: 28px; font: 700 1.0625rem 'Plus Jakarta Sans Variable', sa
 [role='status']:empty { position: absolute; }
 details { display: block; }
 details > .entries { margin-top: 12px; }
+.past { opacity: 0.65; }
