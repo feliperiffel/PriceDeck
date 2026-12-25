@@ -2,23 +2,28 @@ import { fold } from '../../shared/text.ts';
 import { t } from '../i18n.ts';
 import { changeList, isListed, useShoppingList } from '../listStore.ts';
 
-/** Puts a group on the shopping list, or takes it off. */
-export function ListButton({ group, onRemoved }: {
-  group: string;
-  /** Given when it was opened from the list, where an item already checked can be removed too. */
-  onRemoved?: () => void;
-}) {
+/** Puts a group on the shopping list. Once there, it only says so: removing is done from the list. */
+export function AddToListButton({ group }: { group: string }) {
   const { items } = useShoppingList();
-  const listed = onRemoved ? !!items?.some((item) => fold(item.name) === fold(group)) : isListed(items, group);
+  if (isListed(items, group)) return <small className="good">✓ {t.onList}</small>;
+  return <button type="button" className="list-button" onClick={() => changeList({ type: 'add', name: group })}>+ {t.tabs.list}</button>;
+}
 
-  function change() {
-    changeList({ type: listed ? 'remove' : 'add', name: group });
-    if (listed) onRemoved?.();
-  }
-
+/** Only for a group opened from the shopping list. */
+export function RemoveFromListButton({ group, onRemoved }: { group: string; onRemoved: () => void }) {
+  const { items } = useShoppingList();
+  // Someone else may have removed it already.
+  if (!items?.some((item) => fold(item.name) === fold(group))) return null;
   return (
-    <button type="button" className={listed ? 'list-button danger-text' : 'list-button'} onClick={change}>
-      {listed ? `✕ ${t.removeFromList}` : `+ ${t.tabs.list}`}
+    <button
+      type="button"
+      className="list-button danger-text"
+      onClick={() => {
+        changeList({ type: 'remove', name: group });
+        onRemoved();
+      }}
+    >
+      ✕ {t.removeFromList}
     </button>
   );
 }

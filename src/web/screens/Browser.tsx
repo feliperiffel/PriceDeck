@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GroupView, ProductDetail } from '../../shared/types.ts';
 import { api } from '../api.ts';
-import { ListButton } from '../components/ListButton.tsx';
+import { AddToListButton, RemoveFromListButton } from '../components/ListButton.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { useDesktop } from '../desktop.ts';
 import { t } from '../i18n.ts';
@@ -28,7 +28,7 @@ export function Browser({ active, taps, isShoppingList, children }: {
   active: boolean;
   /** Counts the taps on the tab: each one goes back to the list. */
   taps: number;
-  /** Removing the open group from the shopping list closes it. */
+  /** Its groups can be removed from the shopping list, which closes them. */
   isShoppingList?: boolean;
   children: (props: BaseProps) => ReactNode;
 }) {
@@ -67,7 +67,7 @@ export function Browser({ active, taps, isShoppingList, children }: {
         {pages.length > (desktop ? 1 : 0) && (
           <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>
         )}
-        {page?.kind === 'product' && <ProductDetails id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={openProduct} />}
+        {page?.kind === 'product' && <ProductDetails id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={openProduct} hideAddToList={isShoppingList} />}
         {page?.kind === 'group' && <GroupDetails id={page.id} active={active} onProduct={openProduct} onRemoved={isShoppingList ? () => setPages([]) : undefined} />}
         {!page && desktop && <p className="muted">{t.chooseItem}</p>}
       </div>
@@ -114,7 +114,7 @@ function GroupDetails({ id, active, onProduct, onRemoved }: {
   if (!group) return <p className="muted" role="status">{t.loading}</p>;
   return (
     <>
-      <Panel title={group.name} action={<ListButton group={group.name} onRemoved={onRemoved} />}>
+      <Panel title={group.name} action={onRemoved ? <RemoveFromListButton group={group.name} onRemoved={onRemoved} /> : <AddToListButton group={group.name} />}>
         <Prices prices={group.prices} onProduct={onProduct} />
       </Panel>
       {group.withoutPrice.length > 0 && (

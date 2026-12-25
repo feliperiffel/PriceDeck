@@ -1,9 +1,10 @@
 import type { Rect } from '../shared/crop.ts';
 
-/** Phones take photos too large to edit smoothly. A crop of this size still has enough detail. */
-const EDIT_MAX_SIDE = 2400;
-const SAVED_MAX_SIDE = 1000;
-const QUALITY = 0.82;
+/** Phones take photos too large to edit smoothly. Even a third of this size is enough for the saved one. */
+const EDIT_MAX_SIDE = 1600;
+/** Photos are only shown small, so this is sharp on any phone and quick to send. */
+const SAVED_MAX_SIDE = 480;
+const QUALITY = 0.7;
 
 export async function loadPhoto(file: Blob): Promise<HTMLCanvasElement> {
   const image = await createImageBitmap(file);

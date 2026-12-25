@@ -1,5 +1,5 @@
 name: PriceDeck
-version: "0.4.1"
+version: "0.4.2"
 slug: pricedeck
 description: Compare grocery prices per unit and keep a shared shopping list
 url: https://github.com/feliperiffel/PriceDeck
@@ -14,7 +14,7 @@ boot: manual
 ingress: true
 ingress_port: 8099
 # A new address in each version, so no phone can open a page kept from an older one.
-ingress_entry: "?v=0.4.1"
+ingress_entry: "?v=0.4.2"
 panel_icon: mdi:tag-multiple
 panel_title: PriceDeck
 # Everyone at home can open it, not only administrators.

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { normalizeBarcode } from '../../shared/barcode.ts';
 import { Chips } from '../components/Chips.tsx';
-import { ListButton } from '../components/ListButton.tsx';
+import { AddToListButton } from '../components/ListButton.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { PhotoButton } from '../components/PhotoButton.tsx';
 import { ScanButton } from '../components/ScanButton.tsx';
@@ -23,6 +23,7 @@ interface Props {
   onChange: (values: Partial<ProductDraft>) => void;
   onBarcode: (barcode: string) => void;
   onPhoto: (jpeg: Blob) => Promise<boolean>;
+  hideAddToList: boolean | undefined;
   onEdit: () => void;
   onSave: () => void;
   /** Absent for a new product. */
@@ -30,7 +31,7 @@ interface Props {
 }
 
 export function ProductPanel(props: Props) {
-  const { draft, editing, rating, busy, saving, message, children, onEdit, onSave, onCancel } = props;
+  const { draft, editing, rating, busy, saving, message, children, hideAddToList, onEdit, onSave, onCancel } = props;
   return (
     <Panel
       title={t.product}
@@ -42,7 +43,7 @@ export function ProductPanel(props: Props) {
           </>
         ) : (
           <>
-            <ListButton group={draft.groupName} />
+            {!hideAddToList && <AddToListButton group={draft.groupName} />}
             <button type="button" disabled={busy} onClick={onEdit}>{t.edit}</button>
           </>
         )

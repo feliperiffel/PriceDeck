@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- The button to remove from the list only appears in a group opened from the list.
+- Product photos are much smaller, so they are sent faster. Photos taken before keep their size. To
+  shrink one, edit the product, tap the photo, choose **Crop this photo** and save.
+
 ## 0.4.1
 
 - The list is now a table with the item, the store and the best price.

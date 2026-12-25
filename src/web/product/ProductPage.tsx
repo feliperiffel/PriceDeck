@@ -31,6 +31,8 @@ export interface ProductPageProps {
   onProduct: (id: string) => void;
   /** Goes on to another product. Absent where the screen already has a way back. */
   onLeave?: () => void;
+  /** For a product opened from the shopping list, where its group already is. */
+  hideAddToList?: boolean;
 }
 
 type Part = 'product' | 'group' | 'price' | 'rating';
@@ -39,7 +41,7 @@ type Part = 'product' | 'group' | 'price' | 'rating';
  * One page for looking at a product and for adding it. The product and its group have a reading
  * and an editing mode. Prices and ratings are history, so they are only added, each on its own.
  */
-export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave }: ProductPageProps) {
+export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave, hideAddToList }: ProductPageProps) {
   const { stores } = lists;
   const groups = lists.groups ?? [];
   const [productId] = useState(() => opened.existing?.id ?? uuid());
@@ -249,6 +251,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
           onChange={change}
           onBarcode={addBarcode}
           onPhoto={addPhoto}
+          hideAddToList={hideAddToList}
           onEdit={() => setEditing((all) => ({ ...all, product: true }))}
           onSave={() => save('product')}
           onCancel={saved ? () => cancel('product') : undefined}
