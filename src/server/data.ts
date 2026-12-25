@@ -8,6 +8,7 @@ const PAGE_SIZE = 50;
 const NAMES: Record<string, string> = {
   product_id: 'SELECT name FROM products',
   group_id: 'SELECT name FROM product_groups',
+  owner_id: 'SELECT name FROM (SELECT id, name FROM products UNION ALL SELECT id, name FROM product_groups)',
   source_id: 'SELECT name FROM sources',
   tag_id: 'SELECT name FROM tags',
   user_id: 'SELECT display_name FROM users',

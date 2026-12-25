@@ -10,12 +10,16 @@ import { useLists } from '../lists.ts';
 import { ProductPage } from '../product/ProductPage.tsx';
 import { Status } from './parts.tsx';
 
-export type Opened =
+export type Opened = {
+  /** The barcode that was read, when it already belonged to a product. */
+  scanned?: string;
+} & (
   | { existing: ProductDetail }
-  | { existing: null; draft: ProductDraft; suggestion: LookupProduct | null; found: boolean };
+  | { existing: null; draft: ProductDraft; suggestion: LookupProduct | null; found: boolean }
+);
 
 export function fromScan({ barcode, existing, lookup }: ScanResult): Opened {
-  if (existing) return { existing };
+  if (existing) return { existing, scanned: barcode };
   const empty = emptyProduct(barcode);
   const product = lookup?.product ?? null;
   return {
@@ -89,6 +93,7 @@ export function Add({ active, taps, request }: { active: boolean; taps: number; 
           unsaved={unsaved}
           onProduct={openSaved}
           onLeave={scanAgain}
+          onDuplicate={(barcode) => open({ existing: null, draft: { ...emptyProduct(null), claimed: [barcode] }, suggestion: null, found: true })}
         />
       ) : (
         <Find

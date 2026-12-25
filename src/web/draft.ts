@@ -18,6 +18,8 @@ export interface ProductDraft {
   barcodes: string[];
   /** Typed and not added to the list yet. It is added when saving. */
   barcodeText: string;
+  /** Read here, but they belong to another product. Saving only reports them. */
+  claimed: string[];
   name: string;
   brand: string;
   imageUrl: string | null;
@@ -33,7 +35,7 @@ export interface ProductDraft {
 
 export function emptyProduct(barcode: string | null, name = ''): ProductDraft {
   return {
-    barcodes: barcode ? [barcode] : [], barcodeText: '', name, brand: '', imageUrl: null, amount: '', unit: 'g', packs: '1',
+    barcodes: barcode ? [barcode] : [], barcodeText: '', claimed: [], name, brand: '', imageUrl: null, amount: '', unit: 'g', packs: '1',
     soldByWeight: false, tags: [], tagText: '', groupName: '',
   };
 }
@@ -54,6 +56,7 @@ export function draftOf(product: ProductDetail): ProductDraft {
     ...quantityFields(product),
     barcodes: product.barcodes,
     barcodeText: '',
+    claimed: [],
     name: product.name,
     brand: product.brand ?? '',
     imageUrl: product.imageUrl,
@@ -118,7 +121,7 @@ export function toProduct(draft: ProductDraft, initial: ProductDraft): Pick<Save
   const editedFields = (Object.keys(product) as (keyof ProductFields)[]).filter(
     (key) => JSON.stringify(product[key]) !== JSON.stringify(before[key]),
   );
-  return { groupName: draft.groupName.trim(), product: { ...product, barcodes: readBarcodes(draft) ?? [], editedFields } };
+  return { groupName: draft.groupName.trim(), product: { ...product, barcodes: readBarcodes(draft) ?? [], claimedBarcodes: draft.claimed, editedFields } };
 }
 
 /** The price form, as typed. */

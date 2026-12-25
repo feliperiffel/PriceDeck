@@ -38,6 +38,15 @@ kg, litre or unit, with its store and price.
 - Without a signal you can keep using a list that is already open. The changes are sent when the
   connection returns. Opening PriceDeck needs a connection.
 
+## Groups and duplicate barcodes
+
+**Menu > Groups** lists every group. Create one before it has products, or open one to change its
+name, photo and description. The photo and the description are optional. Only a group without
+products can be deleted.
+
+Each barcode belongs to only one product. When you add another product with the same barcode, it is
+saved without it and both show a warning. In **Menu > Duplicate barcodes**, choose which one keeps it.
+
 ## Real and test data
 
 **Menu > Database** changes this device to a separate test database, with a yellow bar at the top.

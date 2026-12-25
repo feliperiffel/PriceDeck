@@ -42,6 +42,7 @@ export function ProductCard({ product, current, onOpen }: { product: ProductSumm
         <Score average={product.avgRating} />
         <small className="muted">{formatQuantity(product.packageQty, product.packCount, product.baseUnit, locale)}</small>
       </span>
+      {product.hasDuplicate && <small className="warn">⚠ {t.duplicateBarcode}</small>}
       {product.note && <small className="note">{t.noteShort}: {product.note}</small>}
     </Card>
   );
@@ -50,7 +51,8 @@ export function ProductCard({ product, current, onOpen }: { product: ProductSumm
 export function GroupCard({ group, current, onOpen }: { group: GroupSummary; current?: boolean; onOpen: (id: string) => void }) {
   return (
     <Card
-      icon={<Icon name="compare" size={36} />}
+      imageUrl={group.imageUrl}
+      icon={group.imageUrl ? undefined : <Icon name="compare" size={36} />}
       title={group.name}
       current={current}
       onOpen={() => onOpen(group.id)}

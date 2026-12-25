@@ -91,7 +91,9 @@ export function App() {
           <Browser active={tab === 'list'} taps={taps.list} isShoppingList>{(props) => <ShoppingList {...props} />}</Browser>
         </main>
         <main hidden={tab !== 'add'}><Add active={tab === 'add'} taps={taps.add} request={addRequest} /></main>
-        <main hidden={tab !== 'menu'}><Menu active={tab === 'menu'} me={me} /></main>
+        <main className="split" hidden={tab !== 'menu'}>
+          <Browser active={tab === 'menu'} taps={taps.menu}>{(props) => <Menu {...props} me={me} taps={taps.menu} />}</Browser>
+        </main>
         {desktop && <main className="split data" hidden={tab !== 'data'}><Data active={tab === 'data'} /></main>}
         <nav>
           {tabs.map((name) => (

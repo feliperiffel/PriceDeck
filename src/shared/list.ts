@@ -20,7 +20,7 @@ export function applyListOp(items: ListItem[], op: ListOp): ListItem[] {
   const found = items[index];
   if (op.type === 'remove') return items.filter((item) => item !== found);
   if (!found) {
-    const added: ListItem = { groupId: null, name: op.name.trim(), productCount: 0, checked: false, checkedBy: null, prices: [] };
+    const added: ListItem = { groupId: null, name: op.name.trim(), imageUrl: null, productCount: 0, checked: false, checkedBy: null, prices: [] };
     return op.type === 'add' ? [...items, added] : items;
   }
   const checked = op.type === 'check';

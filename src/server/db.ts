@@ -8,9 +8,10 @@ import seed from './migrations/002-seed-sources.sql';
 import stableLatest from './migrations/003-stable-latest.sql';
 import photos from './migrations/004-photos.sql';
 import onePhoto from './migrations/005-one-photo.sql';
+import groups from './migrations/006-groups.sql';
 
 /** Append only: a migration that was released must never change. */
-const MIGRATIONS = [initial, seed, stableLatest, photos, onePhoto];
+const MIGRATIONS = [initial, seed, stableLatest, photos, onePhoto, groups];
 
 export type Db = DatabaseSync;
 

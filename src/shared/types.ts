@@ -79,6 +79,15 @@ export interface Group {
   baseUnit: BaseUnit | null;
   productCount: number;
   tags: string[];
+  description: string | null;
+  imageUrl: string | null;
+}
+
+/** What a person writes about a group. */
+export interface GroupFields {
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
 }
 
 export interface PriceView {
@@ -110,6 +119,8 @@ export interface ListItem {
   /** Null when it was added without a connection and the server does not know it yet. */
   groupId: string | null;
   name: string;
+  /** The photo of the group itself, if it has one. */
+  imageUrl: string | null;
   productCount: number;
   checked: boolean;
   checkedBy: string | null;
@@ -138,6 +149,8 @@ export interface ProductSummary {
   ratingCount: number;
   /** The most recent note from anyone. */
   note: string | null;
+  /** One of its barcodes is also claimed by another product. */
+  hasDuplicate: boolean;
   best: PriceView | null;
 }
 
@@ -145,6 +158,7 @@ export interface ProductSummary {
 export interface GroupSummary {
   id: string;
   name: string;
+  imageUrl: string | null;
   productCount: number;
   best: PriceView | null;
 }
@@ -184,9 +198,9 @@ export interface RatingEntry {
   isCurrent: boolean;
 }
 
-export interface GroupView {
+export interface GroupView extends GroupFields {
   id: string;
-  name: string;
+  productCount: number;
   /** Current prices, best first. */
   prices: GroupPrice[];
   withoutPrice: { id: string; name: string }[];
@@ -210,6 +224,17 @@ export interface ProductDetail extends ProductFields {
   avgRating: number | null;
   ratingCount: number;
   myFeedback: { rating: number; note: string | null } | null;
+  /** Barcodes disputed with another product. */
+  duplicates: { barcode: string; other: { id: string; name: string } }[];
+}
+
+/** A barcode that belongs to one product and was also read for another one. */
+export interface BarcodeConflict {
+  id: string;
+  barcode: string;
+  owner: ProductSummary;
+  other: ProductSummary;
+  createdAt: string;
 }
 
 export interface ScanResult {
@@ -230,7 +255,12 @@ export interface SaveRequest {
   observedAt: string;
   /** Required for a new product. Always sent together with groupName. */
   /** The barcodes replace the ones saved before. */
-  product?: ProductFields & { barcodes: string[]; editedFields: string[] };
+  product?: ProductFields & {
+    barcodes: string[];
+    editedFields: string[];
+    /** Read for this product, but they belong to another one. They are reported and not saved here. */
+    claimedBarcodes?: string[];
+  };
   groupName?: string;
   /** Either a known store or the name of a new one. */
   price?: {
@@ -275,4 +305,4 @@ export interface DataPage {
   pageSize: number;
 }
 
-export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'INVALID';
+export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'GROUP_EXISTS' | 'GROUP_IN_USE' | 'NOT_FOUND' | 'INVALID';

@@ -31,6 +31,8 @@ export interface ProductPageProps {
   onProduct: (id: string) => void;
   /** Goes on to another product. Absent where the screen already has a way back. */
   onLeave?: () => void;
+  /** Starts another product with the same barcode, which is reported. Absent where products are not added. */
+  onDuplicate?: (barcode: string) => void;
   /** For a product opened from the shopping list, where its group already is. */
   hideAddToList?: boolean;
 }
@@ -41,7 +43,7 @@ type Part = 'product' | 'group' | 'price' | 'rating';
  * One page for looking at a product and for adding it. The product and its group have a reading
  * and an editing mode. Prices and ratings are history, so they are only added, each on its own.
  */
-export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave, hideAddToList }: ProductPageProps) {
+export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave, onDuplicate, hideAddToList }: ProductPageProps) {
   const { stores } = lists;
   const groups = lists.groups ?? [];
   const [productId] = useState(() => opened.existing?.id ?? uuid());
@@ -200,7 +202,11 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
       const { existing, lookup } = await api.scan(barcode);
       if (existing && existing.id !== productId) {
         setBarcodeOwner(existing);
-        setDraft((before) => ({ ...before, barcodes: before.barcodes.filter((entry) => entry !== barcode) }));
+        setDraft((before) => ({
+          ...before,
+          barcodes: before.barcodes.filter((entry) => entry !== barcode),
+          claimed: [...new Set([...before.claimed, barcode])],
+        }));
       } else if (!saved && lookup?.product) {
         const found = lookup.product;
         setDraft((before) => withSourceData(before, found));
@@ -233,6 +239,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
   }
 
   const quantity = readQuantity(current);
+  const { scanned } = opened;
   const suggestion = opened.existing || saved ? null : opened.suggestion;
   const offered = suggestion && ((!current.name && suggestion.name) || (!quantity && suggestion.quantity)) ? suggestion : null;
 
@@ -256,6 +263,19 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
           onSave={() => save('product')}
           onCancel={saved ? () => cancel('product') : undefined}
         >
+          {scanned && onDuplicate && (
+            <div className="hint">
+              <p>{t.alreadyRegistered}</p>
+              <button type="button" onClick={() => (!typed || window.confirm(t.leaveConfirm)) && onDuplicate(scanned)}>{t.anotherWithCode}</button>
+            </div>
+          )}
+          {saved?.duplicates.map(({ barcode, other }) => (
+            <div className="hint" key={barcode + other.id}>
+              <p>⚠ {t.duplicateBarcode} <span className="mono">{barcode}</span>: <strong>{other.name}</strong></p>
+              <button type="button" onClick={() => onProduct(other.id)}>{t.open}</button>
+            </div>
+          ))}
+          {isEditing && draft.claimed.length > 0 && <p className="warn">{t.claimedNote} <span className="mono">{draft.claimed.join(', ')}</span></p>}
           {!opened.existing && !saved && !opened.found && !current.name && <p className="muted">{t.fillIn}</p>}
           {barcodeOwner && (
             <div className="hint">

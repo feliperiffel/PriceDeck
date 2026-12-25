@@ -211,6 +211,9 @@ CREATE TABLE product_groups (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL COLLATE NOCASE UNIQUE,
   base_unit   TEXT CHECK (base_unit IN ('g', 'ml', 'un')), -- nulo até o 1º produto
+  description TEXT,
+  image_url   TEXT,                            -- foto própria, opcional
+  is_registered INTEGER NOT NULL DEFAULT 0,    -- 1: cadastrado no Menu, fica mesmo sem produtos
   created_at  TEXT NOT NULL,
   UNIQUE (id, base_unit)
 );
@@ -343,17 +346,17 @@ CREATE UNIQUE INDEX uq_list_open_group ON list_items (group_id)
 
 -- Apoio --------------------------------------------------------------------
 
--- Uma foto salva por produto: image_url = 'api/photos/<id>'. Fotos das fontes são copiadas depois de salvar.
-CREATE TABLE product_photos (
+-- Uma foto salva por produto ou grupo: image_url = 'api/photos/<id>'. Fotos das fontes são copiadas depois de salvar.
+CREATE TABLE photos (
   id          TEXT PRIMARY KEY,
-  product_id  TEXT NOT NULL,                   -- a new product does not exist yet, so not a reference
+  owner_id    TEXT NOT NULL,                   -- a product or a group; a new product does not exist yet, so not a reference
   is_saved    INTEGER NOT NULL CHECK (is_saved IN (0, 1)),
   type        TEXT NOT NULL,                   -- 'image/jpeg'
   data        BLOB NOT NULL,
   source_url  TEXT,                            -- where it was copied from; null: taken by a person
   created_by  TEXT REFERENCES users (id),      -- null: copied automatically
   created_at  TEXT NOT NULL,
-  UNIQUE (product_id, is_saved)
+  UNIQUE (owner_id, is_saved)
 );
 
 CREATE TABLE documents (                       -- preferências, cache, rascunhos
@@ -424,7 +427,7 @@ LEFT JOIN product_ratings r ON r.product_id = c.product_id;
 - **Grupo novo:** digitar "pilhas" na lista cria um grupo sem unidade nem preço. O primeiro produto define a unidade.
 - **Produto novo:** o app só preenche um grupo que já existe. Um grupo novo é criado pela pessoa, depois de procurar.
 - **Loja nova:** é criada pela pessoa junto com o primeiro preço, em euro. O mesmo nome, escrito de outro jeito, é a mesma loja.
-- **Conflito de código:** se o código já pertence a outro produto, nada é sobrescrito. O caso vai para `data_conflicts` e aparece no Menu.
+- **Conflito de código:** se o código já pertence a outro produto, nada é sobrescrito. O segundo produto é salvo sem o código e o caso vai para `data_conflicts` (`barcode` e `productId`). Os dois produtos mostram um aviso, e em Menu > Códigos duplicados a pessoa escolhe quem fica com o código. O que foi resolvido ao editar os produtos some do relatório.
 - **Foto:** é enviada quando é tirada. A que nenhum produto usa é apagada depois de 24 horas.
 - **Celular e desktop:** a partir de 900 px de largura, fora de telefones, o app usa o layout de desktop. Páginas criadas para o desktop, como Dados, não aparecem no celular.
 - **Preço antigo:** depois de 30 dias, aparece com aviso.

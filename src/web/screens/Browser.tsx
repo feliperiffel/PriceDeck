@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { GroupView, ProductDetail } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import { GroupForm } from '../components/GroupForm.tsx';
 import { AddToListButton, RemoveFromListButton } from '../components/ListButton.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { useDesktop } from '../desktop.ts';
 import { t } from '../i18n.ts';
 import { useLists, type Lists } from '../lists.ts';
 import { ProductPage, type ProductPageProps } from '../product/ProductPage.tsx';
-import { Prices } from './parts.tsx';
+import { Prices, Thumb } from './parts.tsx';
 
 export type Page = { kind: 'product' | 'group'; id: string };
 
@@ -68,7 +69,7 @@ export function Browser({ active, taps, isShoppingList, children }: {
           <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>
         )}
         {page?.kind === 'product' && <ProductDetails id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={openProduct} hideAddToList={isShoppingList} />}
-        {page?.kind === 'group' && <GroupDetails id={page.id} active={active} onProduct={openProduct} onRemoved={isShoppingList ? () => setPages([]) : undefined} />}
+        {page?.kind === 'group' && <GroupDetails id={page.id} active={active} unsaved={unsaved} onChanged={() => void lists.reload()} onDeleted={() => setPages((all) => all.slice(0, -1))} onProduct={openProduct} onRemoved={isShoppingList ? () => setPages([]) : undefined} />}
         {!page && desktop && <p className="muted">{t.chooseItem}</p>}
       </div>
     </>
@@ -92,13 +93,17 @@ function ProductDetails({ id, ...page }: { id: string } & Omit<ProductPageProps,
   return <p className="muted" role="status">{t.loading}</p>;
 }
 
-function GroupDetails({ id, active, onProduct, onRemoved }: {
+function GroupDetails({ id, active, unsaved, onChanged, onDeleted, onProduct, onRemoved }: {
   id: string;
   active: boolean;
+  unsaved: RefObject<boolean>;
+  onChanged: () => void;
+  onDeleted: () => void;
   onProduct: (id: string) => void;
   onRemoved: (() => void) | undefined;
 }) {
   const [group, setGroup] = useState<GroupView | null>(null);
+  const [editing, setEditing] = useState(false);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
@@ -112,10 +117,35 @@ function GroupDetails({ id, active, onProduct, onRemoved }: {
 
   if (failed) return <p className="warn">{t.failed} <button type="button" className="link" onClick={load}>{t.retry}</button></p>;
   if (!group) return <p className="muted" role="status">{t.loading}</p>;
+  if (editing) {
+    return (
+      <GroupForm
+        group={group}
+        unsaved={unsaved}
+        onCancel={() => setEditing(false)}
+        onSaved={(saved) => {
+          setGroup(saved);
+          setEditing(false);
+          onChanged();
+        }}
+        onDeleted={() => {
+          onDeleted();
+          onChanged();
+        }}
+      />
+    );
+  }
   return (
     <>
       <Panel title={group.name} action={onRemoved ? <RemoveFromListButton group={group.name} onRemoved={onRemoved} /> : <AddToListButton group={group.name} />}>
+        {(group.imageUrl || group.description) && (
+          <div className="product">
+            {group.imageUrl && <Thumb key={group.imageUrl} url={group.imageUrl} />}
+            {group.description && <p className="description">{group.description}</p>}
+          </div>
+        )}
         <Prices prices={group.prices} onProduct={onProduct} />
+        <button type="button" className="link" onClick={() => setEditing(true)}>{t.editGroup}</button>
       </Panel>
       {group.withoutPrice.length > 0 && (
         <section>

@@ -21,7 +21,7 @@ export class ListService {
   items(): ListItem[] {
     const rows = this.db
       .prepare(
-        `SELECT i.group_id AS groupId, g.name, i.checked_at IS NOT NULL AS checked, u.display_name AS checkedBy,
+        `SELECT i.group_id AS groupId, g.name, g.image_url AS imageUrl, i.checked_at IS NOT NULL AS checked, u.display_name AS checkedBy,
                 (SELECT count(*) FROM product_group_members m WHERE m.group_id = g.id) AS productCount
          FROM list_items i
          JOIN product_groups g ON g.id = i.group_id
@@ -113,6 +113,7 @@ export class ListService {
     const isUsed = this.db
       .prepare(
         `SELECT 1 FROM product_group_members WHERE group_id = ?1
+         UNION ALL SELECT 1 FROM product_groups WHERE id = ?1 AND is_registered = 1
          UNION ALL SELECT 1 FROM list_items WHERE group_id = ?1 AND (removed_at IS NULL OR checked_at IS NOT NULL)`,
       )
       .get(groupId);

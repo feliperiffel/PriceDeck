@@ -88,6 +88,11 @@ input:not([type='checkbox'], [type='file']), select, textarea {
   font-size: 1rem;
 }
 textarea { font-size: 0.75rem; }
+textarea.text { font: inherit; resize: vertical; }
+.description { white-space: pre-line; }
+.barcode { font-size: 1rem; }
+.menu-item { display: flex; justify-content: space-between; align-items: center; }
+.product > .field { flex: 1; min-width: 0; }
 ::placeholder { color: var(--muted); font-family: 'Inter Variable', sans-serif; }
 button[aria-pressed='true'] { background: var(--iris); color: var(--bg); }
 .product { display: flex; gap: 14px; align-items: center; }

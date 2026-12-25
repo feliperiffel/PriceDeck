@@ -8,7 +8,7 @@ import type { Fetch } from '../src/server/connectors/types.ts';
 import type { ListOp } from '../src/shared/list.ts';
 import { newGroupName, suggestGroups } from '../src/shared/groups.ts';
 import { formatPpsu, formatQuantity, parseMoney } from '../src/shared/price.ts';
-import type { DataPage, DataTable, Group, GroupView, ListItem, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
+import type { BarcodeConflict, DataPage, DataTable, Group, GroupView, ListItem, ProductHistory, ProductSummary, RecentItem, SaveRequest, ProductView, Store } from '../src/shared/types.ts';
 
 const COKE = '5449000000996';
 
@@ -300,8 +300,93 @@ describe('searching', () => {
   });
 });
 
+describe('duplicate barcodes', () => {
+  async function twoCokes() {
+    const all = await setup();
+    const coke = all.request('Coke', { product: { barcodes: [COKE] } });
+    const other = all.request('Coke Zero', { product: { claimedBarcodes: [COKE] } });
+    await all.save(coke);
+    const view = await all.save(other);
+    const conflicts = async () => (await all.app.inject('/api/conflicts')).json() as BarcodeConflict[];
+    const keep = (id: string, productId: string) => all.app.inject({ method: 'POST', url: `/api/conflicts/${id}`, payload: { productId } });
+    return { ...all, coke, other, view, conflicts, keep };
+  }
+
+  it('saves the second product without the barcode and warns on both', async () => {
+    const { app, coke, other, view, save, conflicts } = await twoCokes();
+    expect(view.product).toMatchObject({ barcodes: [], duplicates: [{ barcode: COKE, other: { id: coke.productId } }] });
+    const scan = (await app.inject(`/api/scan/${COKE}`)).json();
+    expect(scan.existing).toMatchObject({ name: 'Coke', duplicates: [{ other: { id: other.productId, name: 'Coke Zero' } }] });
+    expect(((await app.inject('/api/products?q=coke')).json() as ProductSummary[]).map((entry) => entry.hasDuplicate)).toEqual([true, true]);
+    await save({ ...other, opId: randomUUID() });
+    expect(await conflicts()).toMatchObject([{ barcode: COKE, owner: { name: 'Coke' }, other: { name: 'Coke Zero' } }]);
+  });
+
+  it('gives the barcode to the chosen product', async () => {
+    const { app, coke, other, conflicts, keep } = await twoCokes();
+    const [conflict] = await conflicts();
+    expect((await keep(conflict!.id, randomUUID())).statusCode).toBe(400);
+    expect((await keep(conflict!.id, other.productId)).json()).toEqual([]);
+    expect((await app.inject(`/api/scan/${COKE}`)).json().existing).toMatchObject({ name: 'Coke Zero', duplicates: [] });
+    expect((await keep(conflict!.id, coke.productId)).statusCode).toBe(404);
+  });
+
+  it('forgets what was solved by editing, and reports a refused save once the product exists', async () => {
+    const { request, post, save, coke, conflicts } = await twoCokes();
+    await save({ ...coke, opId: randomUUID(), product: { ...coke.product!, barcodes: [] } });
+    expect(await conflicts()).toEqual([]);
+    await save({ ...coke, opId: randomUUID() });
+    const third = request('Cola', { product: { barcodes: [COKE] } });
+    expect((await post(third)).statusCode).toBe(409);
+    expect(await conflicts()).toHaveLength(1);
+    await save({ ...third, opId: randomUUID(), product: { ...third.product!, barcodes: [] } });
+    expect((await conflicts()).map((entry) => entry.other.name).sort()).toEqual(['Coke Zero', 'Cola']);
+  });
+});
+
+describe('groups', () => {
+  async function withGroups() {
+    const all = await setup();
+    const put = (id: string, name: string, extra: object = {}) =>
+      all.app.inject({ method: 'PUT', url: `/api/groups/${id}`, payload: { name, description: null, imageUrl: null, ...extra } });
+    return { ...all, put, remove: (id: string) => all.app.inject({ method: 'DELETE', url: `/api/groups/${id}` }) };
+  }
+
+  it('registers a group with photo and description, and keeps it without products', async () => {
+    const { app, put, request, save, count } = await withGroups();
+    const id = randomUUID();
+    const photo = await app.inject({ method: 'POST', url: `/api/photos/${id}`, payload: Buffer.from('ffd8ff000000000000000000', 'hex'), headers: { 'content-type': 'image/jpeg' } });
+    const imageUrl = photo.json().url as string;
+    expect((await put(id, ' Soap ', { description: 'For hands', imageUrl })).json()).toEqual({
+      id, name: 'Soap', description: 'For hands', imageUrl, productCount: 0, prices: [], withoutPrice: [],
+    });
+    const soap = request('Dove', { groupName: 'soap' });
+    expect((await save(soap)).product.group).toEqual({ id, name: 'Soap' });
+    await save({ ...soap, opId: randomUUID(), groupName: 'Other' });
+    expect((await app.inject('/api/groups')).json()).toMatchObject([{ name: 'Other' }, { name: 'Soap', description: 'For hands', imageUrl }]);
+    const change = (op: object) => app.inject({ method: 'POST', url: '/api/list', payload: { opId: randomUUID(), ageMs: 0, op } });
+    expect((await change({ type: 'add', name: 'Soap' })).json()).toMatchObject([{ imageUrl }]);
+    await change({ type: 'remove', name: 'Soap' });
+    expect(count('product_groups')).toBe(2);
+  });
+
+  it('refuses a repeated name and deletes only empty groups', async () => {
+    const { app, put, remove, request, save, count } = await withGroups();
+    const { product } = await save(request('Juice'));
+    expect((await put(randomUUID(), 'SUCO de laranja')).json().error).toBe('GROUP_EXISTS');
+    expect((await put(product.group!.id, 'Suco')).json()).toMatchObject({ name: 'Suco', productCount: 1 });
+    expect((await remove(product.group!.id)).json().error).toBe('GROUP_IN_USE');
+    const id = randomUUID();
+    await put(id, 'Empty');
+    await app.inject({ method: 'POST', url: '/api/list', payload: { opId: randomUUID(), ageMs: 0, op: { type: 'add', name: 'Empty' } } });
+    expect((await remove(id)).statusCode).toBe(204);
+    expect([count('product_groups'), count('list_items')]).toEqual([1, 0]);
+    expect((await put(randomUUID(), 'X', { imageUrl: 'https://example.com/a.jpg' })).statusCode).toBe(400);
+  });
+});
+
 describe('group suggestions', () => {
-  const group = (name: string, tags: string[], baseUnit: Group['baseUnit'] = 'ml'): Group => ({ id: name, name, tags, baseUnit, productCount: 1 });
+  const group = (name: string, tags: string[], baseUnit: Group['baseUnit'] = 'ml'): Group => ({ id: name, name, tags, baseUnit, productCount: 1, description: null, imageUrl: null });
   const groups = [group('Orange juice', ['beverages', 'juices', 'orange juices']), group('Colas', ['beverages', 'colas']), group('Cheese', ['cheeses'], 'g')];
   const names = (name: string, tags: string[], baseUnit: Group['baseUnit'] = 'ml') =>
     suggestGroups(groups, { name, tags, baseUnit }).map((entry) => entry.name);
@@ -337,7 +422,7 @@ describe('photos', () => {
     const { app, db, request, save, count } = await setup();
     const soap = request('Soap');
     const upload = async (payload: Buffer) => {
-      const response = await app.inject({ method: 'POST', url: `/api/products/${soap.productId}/photo`, payload, headers: { 'content-type': 'image/jpeg' } });
+      const response = await app.inject({ method: 'POST', url: `/api/photos/${soap.productId}`, payload, headers: { 'content-type': 'image/jpeg' } });
       return { status: response.statusCode, url: (response.json() as { url: string }).url };
     };
     const saveWith = async (imageUrl: string | null) =>
@@ -351,10 +436,10 @@ describe('photos', () => {
     // Two new ones in the same edit: the saved one stays until the last one replaces it.
     const second = await upload(JPEG);
     const third = await upload(JPEG);
-    expect(count('product_photos')).toBe(2);
+    expect(count('photos')).toBe(2);
     expect((await app.inject(`/${first.url}`)).statusCode).toBe(200);
     expect(await saveWith(third.url)).toBe(third.url);
-    expect(count('product_photos')).toBe(1);
+    expect(count('photos')).toBe(1);
     expect((await app.inject(`/${second.url}`)).statusCode).toBe(404);
     // A screen opened before the change does not bring the old one back, nor erase the new one.
     expect(await saveWith(first.url)).toBe(third.url);
@@ -362,9 +447,9 @@ describe('photos', () => {
 
     expect((await upload(Buffer.from('<html>no photo</html>'))).status).toBe(400);
     await upload(JPEG);
-    db.exec("UPDATE product_photos SET created_at = '2026-01-01' WHERE is_saved = 0; UPDATE product_photos SET product_id = 'other' WHERE is_saved = 0");
+    db.exec("UPDATE photos SET created_at = '2026-01-01' WHERE is_saved = 0; UPDATE photos SET owner_id = 'other' WHERE is_saved = 0");
     await upload(JPEG);
-    expect(count('product_photos')).toBe(2);
+    expect(count('photos')).toBe(2);
     expect(await saveWith(null)).toBeNull();
   });
 
@@ -384,7 +469,7 @@ describe('photos', () => {
     // A screen opened before the copy saves the old address again.
     const copied = saved()[0];
     expect((await save({ ...coke, opId: randomUUID() })).product.imageUrl).toBe(copied);
-    expect(count('product_photos')).toBe(1);
+    expect(count('photos')).toBe(1);
   });
 });
 

@@ -1,5 +1,5 @@
 import type {
-  CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupView, ListItem, ListRequest, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
+  BarcodeConflict, CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupFields, GroupView, ListItem, ListRequest, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
   RecentRequest, SaveRequest, ScanResult, Store,
 } from '../shared/types.ts';
 import { apiBase } from './database.ts';
@@ -30,10 +30,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+function post<T>(path: string, body: unknown, signal?: AbortSignal, method = 'POST'): Promise<T> {
   return call<T>(path, {
     signal,
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -68,11 +68,16 @@ export const api = {
   addRecent: (item: RecentRequest) => post<RecentItem[]>('recent', item),
   history: (id: string) => call<ProductHistory>(`products/${id}/history`),
   group: (id: string) => call<GroupView>(`groups/${id}`),
+  saveGroup: (id: string, group: GroupFields) => post<GroupView>(`groups/${id}`, group, undefined, 'PUT'),
+  deleteGroup: (id: string) => call<void>(`groups/${id}`, { method: 'DELETE' }),
+  conflicts: () => call<BarcodeConflict[]>('conflicts'),
+  /** Leaves the barcode only with this product. Returns what is still open. */
+  resolveConflict: (id: string, productId: string) => post<BarcodeConflict[]>(`conflicts/${id}`, { productId }),
   deletePrice: (id: string) => call<void>(`prices/${id}`, { method: 'DELETE' }),
   product: (id: string) => call<ProductView>(`products/${id}`),
-  /** Returns the address of the photo. */
-  addPhoto: async (productId: string, jpeg: Blob) =>
-    (await call<{ url: string }>(`products/${productId}/photo`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })).url,
+  /** For a product or a group. Returns the address of the photo. */
+  addPhoto: async (ownerId: string, jpeg: Blob) =>
+    (await call<{ url: string }>(`photos/${ownerId}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })).url,
   list: () => call<ListItem[]>('list', { signal: listTimeout() }),
   changeList: (request: ListRequest) => post<ListItem[]>('list', request, listTimeout()),
   /** Erases the database in use. Its name is sent so a mistake cannot erase the other one. */

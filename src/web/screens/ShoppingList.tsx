@@ -147,6 +147,7 @@ function Row({ item, dim, current, onOpen }: {
   onOpen: (() => void) | undefined;
 }) {
   const best = item.prices[0];
+  const imageUrl = item.imageUrl ?? best?.imageUrl;
   return (
     <li className={item.checked ? 'done' : dim ? 'dim' : undefined}>
       <button
@@ -157,7 +158,7 @@ function Row({ item, dim, current, onOpen }: {
         aria-label={item.name}
         onClick={() => changeList({ type: item.checked ? 'uncheck' : 'check', name: item.name })}
       >
-        {best?.imageUrl ? <Thumb key={best.imageUrl} url={best.imageUrl} /> : <span className="thumb" aria-hidden="true">{item.name.charAt(0).toUpperCase()}</span>}
+        {imageUrl ? <Thumb key={imageUrl} url={imageUrl} /> : <span className="thumb" aria-hidden="true">{item.name.charAt(0).toUpperCase()}</span>}
         {item.checked && <span className="mark-done" aria-hidden="true">✓</span>}
       </button>
       <button type="button" className="row" aria-current={current || undefined} disabled={!onOpen} onClick={onOpen}>

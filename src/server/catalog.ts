@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fold } from '../shared/text.ts';
 import type { BaseUnit } from '../shared/quantity.ts';
 import type {
-  Group, GroupPrice, GroupSummary, GroupView, PriceEntry, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
+  BarcodeConflict, Group, GroupFields, GroupPrice, GroupSummary, GroupView, PriceEntry, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import type { PhotoService } from './photos.ts';
@@ -44,7 +44,7 @@ export class CatalogService {
   groups(): Group[] {
     const rows = this.db
       .prepare(
-        `SELECT g.id, g.name, g.base_unit AS baseUnit,
+        `SELECT g.id, g.name, g.base_unit AS baseUnit, g.description, g.image_url AS imageUrl,
                 count(DISTINCT m.product_id) AS productCount,
                 json_group_array(DISTINCT t.name) FILTER (WHERE t.name IS NOT NULL) AS tags
          FROM product_groups g
@@ -118,6 +118,7 @@ export class CatalogService {
          LIMIT ?`,
       )
       .all(...params, limit) as Record<string, string | number | null>[];
+    const disputed = new Set(this.disputes().flatMap((entry) => [entry.ownerId, entry.otherId]));
     return rows.map((row) => {
       const shared = { avgRating: row['avg_rating'] as number | null, ratingCount: row['rating_count'] as number };
       const baseUnit = row['base_unit'] as BaseUnit;
@@ -132,6 +133,7 @@ export class CatalogService {
         packCount: row['pack_count'] as number,
         groupName: row['group_name'] as string | null,
         note: row['note'] as string | null,
+        hasDuplicate: disputed.has(row['id'] as string),
         best:
           row['source_id'] === null
             ? null
@@ -155,13 +157,15 @@ export class CatalogService {
   /** Null when the group no longer exists. */
   groupSummary(id: string): GroupSummary | null {
     const row = this.db
-      .prepare('SELECT id, name, (SELECT count(*) FROM product_group_members WHERE group_id = g.id) AS productCount FROM product_groups g WHERE id = ?')
+      .prepare('SELECT id, name, image_url AS imageUrl, (SELECT count(*) FROM product_group_members WHERE group_id = g.id) AS productCount FROM product_groups g WHERE id = ?')
       .get(id) as Omit<GroupSummary, 'best'> | undefined;
     return row ? { ...row, best: this.groupPrices(id)[0] ?? null } : null;
   }
 
   group(id: string): GroupView | null {
-    const group = this.db.prepare('SELECT id, name FROM product_groups WHERE id = ?').get(id) as { id: string; name: string } | undefined;
+    const group = this.db
+      .prepare('SELECT id, name, description, image_url AS imageUrl FROM product_groups WHERE id = ?')
+      .get(id) as (GroupFields & { id: string }) | undefined;
     if (!group) return null;
     const prices = this.groupPrices(id);
     const priced = new Set(prices.map((entry) => entry.productId));
@@ -171,7 +175,7 @@ export class CatalogService {
          WHERE m.group_id = ? AND p.archived_at IS NULL ORDER BY p.name`,
       )
       .all(id) as { id: string; name: string }[];
-    return { ...group, prices, withoutPrice: members.filter((member) => !priced.has(member.id)).map(({ id, name }) => ({ id, name })) };
+    return { ...group, productCount: members.length, prices, withoutPrice: members.filter((member) => !priced.has(member.id)).map(({ id, name }) => ({ id, name })) };
   }
 
   history(productId: string, userId: string, limit = 100): ProductHistory | null {
@@ -243,6 +247,10 @@ export class CatalogService {
       avgRating: row['avg_rating'] as number | null,
       ratingCount: (row['rating_count'] as number | null) ?? 0,
       myFeedback: feedback ? { rating: feedback.rating, note: feedback.note } : null,
+      duplicates: this.disputes().flatMap(({ barcode, ownerId, ownerName, otherId, otherName }) =>
+        id === ownerId ? { barcode, other: { id: otherId, name: otherName } }
+        : id === otherId ? { barcode, other: { id: ownerId, name: ownerName } }
+        : []),
     };
   }
 
@@ -269,6 +277,81 @@ export class CatalogService {
     return product && { product, groupPrices: product.group ? this.groupPrices(product.group.id) : [] };
   }
 
+  /** Creates or changes a group. The ones registered here stay even without products. */
+  saveGroup(id: string, group: GroupFields): GroupView {
+    this.inTransaction(() => {
+      if (this.db.prepare('SELECT 1 FROM product_groups WHERE fold(name) = ? AND id <> ?').get(fold(group.name), id)) {
+        throw new CatalogError('GROUP_EXISTS');
+      }
+      this.db
+        .prepare(
+          `INSERT INTO product_groups (id, name, description, image_url, is_registered, created_at) VALUES (?, ?, ?, ?, 1, ?)
+           ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
+             image_url = excluded.image_url, is_registered = 1`,
+        )
+        .run(id, group.name.trim(), group.description?.trim() || null, this.photos.attach(id, group.imageUrl), new Date().toISOString());
+    });
+    return this.group(id)!;
+  }
+
+  /** Only without products, because a product is always compared inside a group. */
+  deleteGroup(id: string): void {
+    this.inTransaction(() => {
+      if (this.db.prepare('SELECT 1 FROM product_group_members WHERE group_id = ?').get(id)) throw new CatalogError('GROUP_IN_USE');
+      this.photos.remove(id);
+      this.db.prepare('DELETE FROM list_items WHERE group_id = ?').run(id);
+      this.db.prepare('DELETE FROM product_groups WHERE id = ?').run(id);
+    });
+  }
+
+  /** Barcodes that a person still has to decide about, newest first. */
+  conflicts(): BarcodeConflict[] {
+    const open = this.disputes();
+    const ids = [...new Set(open.flatMap((entry) => [entry.ownerId, entry.otherId]))];
+    const products = new Map(this.summariesOf(ids).map((product) => [product.id, product]));
+    return open.map(({ id, barcode, createdAt, ownerId, otherId }) => ({
+      id, barcode, createdAt, owner: products.get(ownerId)!, other: products.get(otherId)!,
+    }));
+  }
+
+  /** Leaves the barcode only with the chosen product. */
+  resolveConflict(id: string, productId: string): void {
+    this.inTransaction(() => {
+      const found = this.disputes().find((entry) => entry.id === id);
+      if (!found) throw new CatalogError('NOT_FOUND');
+      if (![found.ownerId, found.otherId].includes(productId)) throw new CatalogError('INVALID');
+      this.db.prepare("UPDATE product_identifiers SET product_id = ? WHERE type = 'BARCODE' AND value = ?").run(productId, found.barcode);
+      this.db.prepare('UPDATE data_conflicts SET resolved_at = ? WHERE id = ?').run(new Date().toISOString(), id);
+    });
+  }
+
+  /** What no longer exists, or was solved by editing the products, is left out. */
+  private disputes() {
+    return this.db
+      .prepare(
+        `SELECT c.id, i.value AS barcode, c.created_at AS createdAt,
+                owner.id AS ownerId, owner.name AS ownerName, other.id AS otherId, other.name AS otherName
+         FROM data_conflicts c
+         JOIN product_identifiers i ON i.type = 'BARCODE' AND i.value = c.details ->> 'barcode'
+         JOIN products owner ON owner.id = i.product_id AND owner.archived_at IS NULL
+         JOIN products other ON other.id = c.details ->> 'productId' AND other.archived_at IS NULL
+         WHERE c.kind = 'BARCODE_IN_USE' AND c.resolved_at IS NULL AND other.id <> owner.id
+         ORDER BY c.created_at DESC, c.rowid DESC`,
+      )
+      .all() as { id: string; barcode: string; createdAt: string; ownerId: string; ownerName: string; otherId: string; otherName: string }[];
+  }
+
+  private inTransaction(action: () => void): void {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      action();
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   /** Saves everything in the request, or nothing. */
   save(request: SaveRequest, userId: string): ProductView {
     this.db.exec('BEGIN IMMEDIATE');
@@ -281,7 +364,10 @@ export class CatalogService {
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
-      if (error instanceof CatalogError && error.code === 'BARCODE_IN_USE') this.logConflict(request);
+      if (error instanceof CatalogError && error.code === 'BARCODE_IN_USE') {
+        // The product may still be saved without the barcode, and then the report shows both.
+        for (const barcode of request.product!.barcodes) this.reportClaim(request.productId, barcode, new Date().toISOString());
+      }
       throw error;
     }
     const view = this.view(request.productId, userId);
@@ -319,6 +405,7 @@ export class CatalogService {
 
     this.writeProduct(productId, { ...product, imageUrl: this.photos.attach(productId, product.imageUrl) }, now);
     this.writeBarcodes(productId, product.barcodes);
+    for (const barcode of product.claimedBarcodes ?? []) this.reportClaim(productId, barcode, now);
     this.writeTags(productId, product.tags);
     const groupId = this.joinGroup(productId, groupName, product.baseUnit, now);
     if (previousGroup && previousGroup.group_id !== groupId) this.dropGroupIfUnused(previousGroup.group_id);
@@ -403,7 +490,7 @@ export class CatalogService {
   private dropGroupIfUnused(groupId: string): void {
     this.db
       .prepare(
-        `DELETE FROM product_groups WHERE id = ?1
+        `DELETE FROM product_groups WHERE id = ?1 AND is_registered = 0
            AND NOT EXISTS (SELECT 1 FROM product_group_members WHERE group_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM list_items WHERE group_id = ?1)`,
       )
@@ -452,14 +539,18 @@ export class CatalogService {
     return store;
   }
 
-  private logConflict(request: SaveRequest): void {
+  /** Notes that this product also wants a barcode of another one. The same claim is noted once. */
+  private reportClaim(productId: string, barcode: string, now: string): void {
+    const owner = this.db
+      .prepare("SELECT product_id AS id FROM product_identifiers WHERE type = 'BARCODE' AND value = ?")
+      .get(barcode) as { id: string } | undefined;
+    if (!owner || owner.id === productId) return;
+    const details = JSON.stringify({ barcode, productId });
     this.db
-      .prepare('INSERT INTO data_conflicts (id, kind, details, created_at) VALUES (?, ?, ?, ?)')
-      .run(
-        randomUUID(),
-        'BARCODE_IN_USE',
-        JSON.stringify({ barcodes: request.product?.barcodes, name: request.product?.name }),
-        new Date().toISOString(),
-      );
+      .prepare(
+        `INSERT INTO data_conflicts (id, kind, details, created_at) SELECT ?1, 'BARCODE_IN_USE', ?2, ?3
+         WHERE NOT EXISTS (SELECT 1 FROM data_conflicts WHERE details = ?2 AND resolved_at IS NULL)`,
+      )
+      .run(randomUUID(), details, now);
   }
 }

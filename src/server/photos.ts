@@ -27,33 +27,38 @@ export class PhotoService {
     this.fetcher = fetcher;
   }
 
-  /** Keeps a new photo until the product is saved, in place of another one waiting. Returns its address, relative to the app. */
-  add(productId: string, photo: Photo, userId: string): string {
+  /** Keeps a new photo until its product or group is saved, in place of another one waiting. Returns its address, relative to the app. */
+  add(ownerId: string, photo: Photo, userId: string): string {
     const limit = new Date(Date.now() - UNSAVED_PHOTO_HOURS * 60 * 60 * 1000).toISOString();
-    this.db.prepare('DELETE FROM product_photos WHERE is_saved = 0 AND (product_id = ? OR created_at < ?)').run(productId, limit);
-    return this.insert(productId, photo, { saved: false, userId, sourceUrl: null });
+    this.db.prepare('DELETE FROM photos WHERE is_saved = 0 AND (owner_id = ? OR created_at < ?)').run(ownerId, limit);
+    return this.insert(ownerId, photo, { saved: false, userId, sourceUrl: null });
   }
 
   get(id: string): Photo | null {
-    const row = this.db.prepare('SELECT type, data FROM product_photos WHERE id = ?').get(id) as { type: string; data: Uint8Array } | undefined;
+    const row = this.db.prepare('SELECT type, data FROM photos WHERE id = ?').get(id) as { type: string; data: Uint8Array } | undefined;
     return row ? { type: row.type, data: Buffer.from(row.data) } : null;
   }
 
-  /** Makes this the only photo of the product. Returns the address to save in it. Runs inside the save. */
-  attach(productId: string, imageUrl: string | null): string | null {
-    const saved = this.db.prepare('SELECT id, source_url FROM product_photos WHERE product_id = ? AND is_saved = 1').get(productId) as
+  /** Makes this the only photo of the product or group. Returns the address to save in it. Runs inside the save. */
+  attach(ownerId: string, imageUrl: string | null): string | null {
+    const saved = this.db.prepare('SELECT id, source_url FROM photos WHERE owner_id = ? AND is_saved = 1').get(ownerId) as
       | { id: string; source_url: string | null }
       | undefined;
     // A screen opened before the copy was made still has the address of the source.
     if (saved && imageUrl && (imageUrl === ADDRESS + saved.id || imageUrl === saved.source_url)) return ADDRESS + saved.id;
     const newId = imageUrl?.startsWith(ADDRESS) ? imageUrl.slice(ADDRESS.length) : null;
-    if (newId && !this.db.prepare('SELECT 1 FROM product_photos WHERE id = ? AND product_id = ?').get(newId, productId)) {
+    if (newId && !this.db.prepare('SELECT 1 FROM photos WHERE id = ? AND owner_id = ?').get(newId, ownerId)) {
       // Someone else changed the photo while this screen was open: theirs stays.
       return saved ? ADDRESS + saved.id : null;
     }
-    this.db.prepare('DELETE FROM product_photos WHERE product_id = ? AND is_saved = 1').run(productId);
-    if (newId) this.db.prepare('UPDATE product_photos SET is_saved = 1 WHERE id = ?').run(newId);
+    this.db.prepare('DELETE FROM photos WHERE owner_id = ? AND is_saved = 1').run(ownerId);
+    if (newId) this.db.prepare('UPDATE photos SET is_saved = 1 WHERE id = ?').run(newId);
     return imageUrl;
+  }
+
+  /** For a product or group that is being deleted. */
+  remove(ownerId: string): void {
+    this.db.prepare('DELETE FROM photos WHERE owner_id = ?').run(ownerId);
   }
 
   /** Copies the photos that are still only at the sources. What fails is tried again the next time. */
@@ -83,15 +88,15 @@ export class PhotoService {
     }
   }
 
-  private saveCopy(productId: string, url: string, photo: Photo): void {
+  private saveCopy(ownerId: string, url: string, photo: Photo): void {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       // The product may have changed, or been deleted, during the download.
-      const unchanged = this.db.prepare('SELECT 1 FROM products WHERE id = ? AND image_url = ?').get(productId, url);
+      const unchanged = this.db.prepare('SELECT 1 FROM products WHERE id = ? AND image_url = ?').get(ownerId, url);
       if (unchanged) {
-        this.db.prepare('DELETE FROM product_photos WHERE product_id = ? AND is_saved = 1').run(productId);
-        const address = this.insert(productId, photo, { saved: true, userId: null, sourceUrl: url });
-        this.db.prepare('UPDATE products SET image_url = ? WHERE id = ?').run(address, productId);
+        this.db.prepare('DELETE FROM photos WHERE owner_id = ? AND is_saved = 1').run(ownerId);
+        const address = this.insert(ownerId, photo, { saved: true, userId: null, sourceUrl: url });
+        this.db.prepare('UPDATE products SET image_url = ? WHERE id = ?').run(address, ownerId);
       }
       this.db.exec('COMMIT');
     } catch (error) {
@@ -100,14 +105,14 @@ export class PhotoService {
     }
   }
 
-  private insert(productId: string, { type, data }: Photo, { saved, userId, sourceUrl }: { saved: boolean; userId: string | null; sourceUrl: string | null }): string {
+  private insert(ownerId: string, { type, data }: Photo, { saved, userId, sourceUrl }: { saved: boolean; userId: string | null; sourceUrl: string | null }): string {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO product_photos (id, product_id, is_saved, type, data, source_url, created_by, created_at)
+        `INSERT INTO photos (id, owner_id, is_saved, type, data, source_url, created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, productId, saved ? 1 : 0, type, data, sourceUrl, userId, new Date().toISOString());
+      .run(id, ownerId, saved ? 1 : 0, type, data, sourceUrl, userId, new Date().toISOString());
     return ADDRESS + id;
   }
 }

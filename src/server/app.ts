@@ -1,7 +1,7 @@
-import Fastify, { LogController, type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { normalizeBarcode } from '../shared/barcode.ts';
-import type { CaptureMethod, DiagnosticEntry, ListRequest, Me, SaveRequest, RecentRequest, ScanResult } from '../shared/types.ts';
+import type { CaptureMethod, DiagnosticEntry, GroupFields, ListRequest, Me, SaveRequest, RecentRequest, ScanResult } from '../shared/types.ts';
 import { VERSION } from '../shared/version.ts';
 import { CatalogError, CatalogService } from './catalog.ts';
 import type { Fetch } from './connectors/types.ts';
@@ -11,7 +11,7 @@ import type { LookupService } from './lookup.ts';
 import { ListService } from './list.ts';
 import { MAX_PHOTO_BYTES, PhotoService, readPhoto } from './photos.ts';
 import { RecentService } from './recent.ts';
-import { listSchema, saveSchema } from './save-schema.ts';
+import { groupSchema, listSchema, saveSchema } from './save-schema.ts';
 import { currentUser } from './users.ts';
 
 /** The only address Home Assistant uses to reach an app through ingress. */
@@ -157,6 +157,43 @@ function routes({ name, db, lookup, fetcher, copyFrom }: {
       catalog.group(request.params.id) ?? reply.code(404).send({ error: 'NOT_FOUND' }),
     );
 
+    const refuse = (reply: FastifyReply, error: unknown) => {
+      if (!(error instanceof CatalogError)) throw error;
+      return reply.code(error.code === 'INVALID' ? 400 : error.code === 'NOT_FOUND' ? 404 : 409).send({ error: error.code });
+    };
+
+    app.put<{ Params: { id: string }; Body: GroupFields }>('/groups/:id', { schema: groupSchema }, async (request, reply) => {
+      try {
+        return catalog.saveGroup(request.params.id, request.body);
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    });
+
+    app.delete<{ Params: { id: string } }>('/groups/:id', async (request, reply) => {
+      try {
+        catalog.deleteGroup(request.params.id);
+        return reply.code(204).send();
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    });
+
+    app.get('/conflicts', async () => catalog.conflicts());
+
+    app.post<{ Params: { id: string }; Body: { productId: string } }>(
+      '/conflicts/:id',
+      { schema: { body: { type: 'object', required: ['productId'], properties: { productId: { type: 'string', maxLength: 64 } } } } },
+      async (request, reply) => {
+        try {
+          catalog.resolveConflict(request.params.id, request.body.productId);
+          return catalog.conflicts();
+        } catch (error) {
+          return refuse(reply, error);
+        }
+      },
+    );
+
     app.delete<{ Params: { id: string } }>('/prices/:id', async (request, reply) =>
       catalog.voidPrice(request.params.id) ? reply.code(204).send() : reply.code(404).send({ error: 'NOT_FOUND' }),
     );
@@ -167,14 +204,14 @@ function routes({ name, db, lookup, fetcher, copyFrom }: {
         const barcodes = body.product.barcodes.map(normalizeBarcode);
         if (barcodes.includes(null)) return reply.code(400).send({ error: 'INVALID' });
         body.product.barcodes = [...new Set(barcodes as string[])];
+        body.product.claimedBarcodes = body.product.claimedBarcodes?.flatMap((barcode) => normalizeBarcode(barcode) ?? []);
       }
       try {
         const view = catalog.save(body, currentUser(db, request.headers).id);
         copyPhotos();
         return view;
       } catch (error) {
-        if (!(error instanceof CatalogError)) throw error;
-        return reply.code(error.code === 'INVALID' ? 400 : 409).send({ error: error.code });
+        return refuse(reply, error);
       }
     });
 
@@ -186,7 +223,7 @@ function routes({ name, db, lookup, fetcher, copyFrom }: {
 
     app.addContentTypeParser('image/jpeg', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
 
-    app.post<{ Params: { id: string } }>('/products/:id/photo', { bodyLimit: MAX_PHOTO_BYTES }, async (request, reply) => {
+    app.post<{ Params: { id: string } }>('/photos/:id', { bodyLimit: MAX_PHOTO_BYTES }, async (request, reply) => {
       const photo = readPhoto(request.body);
       if (!photo) return reply.code(400).send({ error: 'INVALID' });
       return { url: photos.add(request.params.id.slice(0, 64), photo, currentUser(db, request.headers).id) };

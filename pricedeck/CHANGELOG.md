@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- New in Menu: **Groups**. Create a group before it has products, and give any group a photo and a
+  description. Both are optional. The photo also shows in the shopping list.
+- New in Menu: **Duplicate barcodes**. Each barcode belongs to one product. When it is also read for
+  another one, both appear there and you choose which keeps it.
+- Reading a barcode that is already registered in **+ Add** now says so. If it is another product,
+  you can add it from there. Products with a duplicate barcode show a warning.
+- The database is updated on the first start, and a copy of the old one is kept. To go back to an
+  older version, restore a backup.
+
 ## 0.4.3
 
 - The field you are typing in always stays visible above the keyboard, with its label and options.
