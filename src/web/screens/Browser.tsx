@@ -8,7 +8,7 @@ import { useDesktop } from '../desktop.ts';
 import { t } from '../i18n.ts';
 import { useLists, type Lists } from '../lists.ts';
 import { ProductPage, type ProductPageProps } from '../product/ProductPage.tsx';
-import { Prices, Thumb } from './parts.tsx';
+import { FriendPrices, Prices, Thumb } from './parts.tsx';
 
 export type Page = { kind: 'product' | 'group'; id: string };
 
@@ -147,6 +147,7 @@ function GroupDetails({ id, active, unsaved, onChanged, onDeleted, onProduct, on
         <Prices prices={group.prices} onProduct={onProduct} />
         <button type="button" className="link" onClick={() => setEditing(true)}>{t.editGroup}</button>
       </Panel>
+      <FriendPrices prices={group.friendPrices} />
       {group.withoutPrice.length > 0 && (
         <section>
           <h3>{t.withoutPrice}</h3>

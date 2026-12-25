@@ -1,5 +1,5 @@
 import type {
-  BarcodeConflict, CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupFields, GroupView, ListItem, ListRequest, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
+  BarcodeConflict, CaptureMethod, DataPage, DataTable, DiagnosticEntry, FriendList, FriendReceipt, Group, GroupFields, GroupView, ListItem, ListRequest, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
   RecentRequest, SaveRequest, ScanResult, SourceList, SourceSave, SourceTest, SourceTestRequest, Store,
 } from '../shared/types.ts';
 import { apiBase } from './database.ts';
@@ -58,6 +58,10 @@ export function dataCsvUrl(table: string, query: DataQuery): string {
   return `${apiBase}data/${table}/csv?${dataParams(query)}`;
 }
 
+export function friendFileUrl(id: string): string {
+  return `${apiBase}friends/${id}/file`;
+}
+
 export const api = {
   me: () => call<Me>('me'),
   stores: () => call<Store[]>('stores'),
@@ -80,6 +84,12 @@ export const api = {
   orderSources: (ids: string[]) => post<SourceList>('sources/order', { ids }),
   deleteSource: (id: string) => call<SourceList>(`sources/${id}`, { method: 'DELETE' }),
   testSource: (request: SourceTestRequest) => post<SourceTest>('sources/test', request),
+  friends: () => call<FriendList>('friends'),
+  addFriend: (id: string, name: string, code: string) => post<FriendList>(`friends/${id}`, { name, code }, undefined, 'PUT'),
+  changeFriend: (id: string, values: { isVerified?: boolean; showPrices?: boolean }) => post<FriendList>(`friends/${id}`, values, undefined, 'PATCH'),
+  removeFriend: (id: string) => call<FriendList>(`friends/${id}`, { method: 'DELETE' }),
+  receiveFriendFile: (file: Blob) =>
+    call<FriendReceipt>('friends/file', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }),
   deletePrice: (id: string) => call<void>(`prices/${id}`, { method: 'DELETE' }),
   product: (id: string) => call<ProductView>(`products/${id}`),
   /** For a product or a group. Returns the address of the photo. */

@@ -27,9 +27,12 @@ check "lookup answers (found: $FOUND)" "$(as 172.30.32.2 "fetch('$URL/api/diagno
 STORE="$(as 172.30.32.2 "fetch('$URL/api/stores').then(r=>r.json()).then(j=>console.log(j[0].id))")"
 SAVE="{opId:crypto.randomUUID(),productId:crypto.randomUUID(),observedAt:new Date().toISOString(),groupName:'Test',product:{name:'Test',brand:null,imageUrl:null,baseUnit:'g',packageQty:500,packCount:1,soldByWeight:false,tags:[],barcodes:[],editedFields:[]},price:{storeId:'$STORE',regular:100,requiresLoyalty:false,deposit:0}}"
 check "product and price are saved" "$(as 172.30.32.2 "fetch('$URL/api/save',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify($SAVE)}).then(r=>r.json()).then(j=>console.log(j.groupPrices?.[0]?.ppsu))")" 0.2
+CODE="$(as 172.30.32.2 "fetch('$URL/api/friends').then(r=>r.json()).then(j=>console.log(j.code))")"
+check "sharing has a code" "${CODE:0:4}" pd1-
 docker stop -t 10 $APP >/dev/null
 check "stops cleanly" "$(docker inspect -f '{{.State.ExitCode}}' $APP)" 0
 docker rm $APP >/dev/null; start; wait_up
 check "data survives an update" "$(as 172.30.32.2 "fetch('$URL/api/diagnostics').then(r=>r.json()).then(j=>console.log(j.length))")" 1
+check "sharing keys survive an update" "$(as 172.30.32.2 "fetch('$URL/api/friends').then(r=>r.json()).then(j=>console.log(j.code))")" "$CODE"
 check "product survives an update" "$(as 172.30.32.2 "fetch('$URL/api/products?q=test').then(r=>r.json()).then(j=>console.log(j.length))")" 1
 echo "memory: $(docker stats --no-stream --format '{{.MemUsage}}' $APP) | image: $(docker image inspect -f '{{.Size}}' $IMG | awk '{printf "%.0f MB", $1/1e6}')"

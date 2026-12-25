@@ -35,7 +35,9 @@ export class PhotoService {
   }
 
   get(id: string): Photo | null {
-    const row = this.db.prepare('SELECT type, data FROM photos WHERE id = ?').get(id) as { type: string; data: Uint8Array } | undefined;
+    const row = this.db
+      .prepare('SELECT type, data FROM photos WHERE id = ?1 UNION ALL SELECT type, data FROM shared_photos WHERE id = ?1')
+      .get(id) as { type: string; data: Uint8Array } | undefined;
     return row ? { type: row.type, data: Buffer.from(row.data) } : null;
   }
 
@@ -47,6 +49,13 @@ export class PhotoService {
     // A screen opened before the copy was made still has the address of the source.
     if (saved && imageUrl && (imageUrl === ADDRESS + saved.id || imageUrl === saved.source_url)) return ADDRESS + saved.id;
     const newId = imageUrl?.startsWith(ADDRESS) ? imageUrl.slice(ADDRESS.length) : null;
+    const shared = newId && this.db.prepare('SELECT type, data FROM shared_photos WHERE id = ?').get(newId);
+    if (shared) {
+      // The one from a friend is replaced when they send again, so the product gets its own copy.
+      this.db.prepare('DELETE FROM photos WHERE owner_id = ? AND is_saved = 1').run(ownerId);
+      const { type, data } = shared as { type: string; data: Uint8Array };
+      return this.insert(ownerId, { type, data: Buffer.from(data) }, { saved: true, userId: null, sourceUrl: ADDRESS + newId });
+    }
     if (newId && !this.db.prepare('SELECT 1 FROM photos WHERE id = ? AND owner_id = ?').get(newId, ownerId)) {
       // Someone else changed the photo while this screen was open: theirs stays.
       return saved ? ADDRESS + saved.id : null;

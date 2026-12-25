@@ -2,12 +2,15 @@ import type { LookupProduct, LookupResult, LookupStatus, LookupStep, SourceProdu
 import { parseQuantity } from '../shared/quantity.ts';
 import type { Db } from './db.ts';
 import { JSON_API, jsonApi, type Resolve, type StoredConfig } from './connectors/json-api.ts';
+import { findInFriend } from './connectors/friend.ts';
 import { ConnectorError, type Fetch, type SourceConnector } from './connectors/types.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const FOUND_TTL = 7 * DAY;
 const NOT_FOUND_TTL = DAY;
 const MAX_WAIT_MS = 3000;
+/** The value of sources.connector for what a friend sent. */
+export const FRIEND = 'friend';
 export const LOOKUP_CACHE = 'lookup-cache';
 
 interface SourceRow {
@@ -15,6 +18,11 @@ interface SourceRow {
   connector: string;
   config: string | null;
   needs_confirmation: number;
+}
+
+interface Answer {
+  step: LookupStep;
+  product: SourceProduct | null;
 }
 
 export class LookupService {
@@ -39,9 +47,9 @@ export class LookupService {
     let suggestion: LookupProduct | null = null;
 
     for (const source of this.sources()) {
-      const connector = this.connectorOf(source);
-      if (!connector?.lookupByBarcode) continue;
-      const { step, product } = await this.ask(source.slug, connector, barcode);
+      const answer = source.connector === FRIEND ? this.askFriend(source, barcode) : await this.askConnector(source, barcode);
+      if (!answer) continue;
+      const { step, product } = answer;
       steps.push(step);
       if (!product) continue;
       if (source.needs_confirmation) {
@@ -54,6 +62,17 @@ export class LookupService {
 
     const product = trusted.sources.length ? trusted : null;
     return { barcode, product, suggestion, complete: isComplete(trusted), steps };
+  }
+
+  private askFriend({ slug, config }: SourceRow, barcode: string): Answer {
+    const { contactId } = JSON.parse(config!) as { contactId: string };
+    const product = findInFriend(this.db, contactId, barcode);
+    return { step: { source: slug, status: product ? 'FOUND' : 'NOT_FOUND', cached: false, ms: 0 }, product };
+  }
+
+  private async askConnector(source: SourceRow, barcode: string): Promise<Answer | null> {
+    const connector = this.connectorOf(source);
+    return connector?.lookupByBarcode ? this.ask(source.slug, connector, barcode) : null;
   }
 
   private connectorOf({ slug, connector, config }: SourceRow): SourceConnector | undefined {
@@ -75,7 +94,7 @@ export class LookupService {
     slug: string,
     connector: SourceConnector,
     barcode: string,
-  ): Promise<{ step: LookupStep; product: SourceProduct | null }> {
+  ): Promise<Answer> {
     const started = Date.now();
     const done = (status: LookupStatus, product: SourceProduct | null, cached = false) => ({
       step: { source: slug, status, cached, ms: Date.now() - started },
@@ -126,8 +145,9 @@ function merge(target: LookupProduct, from: SourceProduct, slug: string): Lookup
   target.name ??= from.name;
   target.brand ??= from.brand;
   target.imageUrl ??= from.imageUrl;
+  target.groupName ??= from.groupName;
   if (!target.quantity) {
-    const quantity = parseQuantity(from.quantityText) ?? parseQuantity(from.name);
+    const quantity = from.quantity ?? parseQuantity(from.quantityText) ?? parseQuantity(from.name);
     if (quantity) {
       target.quantity = quantity;
       target.quantityText = from.quantityText;

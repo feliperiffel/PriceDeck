@@ -10,7 +10,7 @@ import { formatDate } from '../format.ts';
 import { locale, t } from '../i18n.ts';
 import type { Lists } from '../lists.ts';
 import type { Opened } from '../screens/Add.tsx';
-import type { Message } from '../screens/parts.tsx';
+import { FriendPrices, type Message } from '../screens/parts.tsx';
 import { uuid } from '../uuid.ts';
 import { clashes, GroupEditor, GroupSummary, proposeGroup } from './GroupPanel.tsx';
 import { PriceHistory } from './PriceHistory.tsx';
@@ -304,6 +304,7 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
             initial={initial}
             isSaved={isSaved}
             groups={groups}
+            sourceGroup={opened.existing ? '' : opened.draft.groupName}
             invalid={problem === 'group'}
             busy={busy}
             saving={sending === 'group'}
@@ -366,6 +367,8 @@ export function ProductPage({ opened, active, lists, unsaved, onProduct, onLeave
         />
 
         {details && <PriceHistory history={details.history} baseUnit={details.product.baseUnit} onRemove={removePrice} />}
+
+        {details && <FriendPrices prices={details.friendPrices} />}
 
         {onLeave && <button type="button" onClick={leave} disabled={busy}>{t.anotherProduct}</button>}
       </div>

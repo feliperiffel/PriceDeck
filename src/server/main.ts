@@ -3,6 +3,7 @@ import { buildApp } from './app.ts';
 import { openFacts } from './connectors/open-facts.ts';
 import { upcItemDb } from './connectors/upcitemdb.ts';
 import { openDb, type Db } from './db.ts';
+import { Identity } from './identity.ts';
 import { LookupService } from './lookup.ts';
 import { VERSION } from '../shared/version.ts';
 
@@ -16,7 +17,8 @@ const testDb = openTestDb();
 const app = buildApp({
   db,
   lookup: newLookup(db),
-  test: testDb && { db: testDb, lookup: newLookup(testDb) },
+  identity: loadIdentity('sharing-key.json'),
+  test: testDb && { db: testDb, lookup: newLookup(testDb), identity: loadIdentity('sharing-key-test.json') },
   fetcher: fetch,
   webRoot: join(import.meta.dirname, 'web'),
   allowAnyClient: dev,
@@ -37,6 +39,16 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 
 await app.listen({ port, host: dev ? '127.0.0.1' : '0.0.0.0' });
 app.log.info(`PriceDeck ${VERSION} ready`);
+
+/** A problem with the keys must stop only the sharing. */
+function loadIdentity(name: string): Identity | undefined {
+  try {
+    return Identity.load(join(dataDir, name));
+  } catch (error) {
+    console.error('The sharing keys did not open', error);
+    return undefined;
+  }
+}
 
 /** A problem in the test database must not stop the real one. */
 function openTestDb(): Db | undefined {

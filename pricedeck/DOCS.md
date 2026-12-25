@@ -63,6 +63,30 @@ To add a source, it must have an address that answers a barcode with JSON:
 Only public `https://` sites are accepted. The key is saved in the PriceDeck database, so it is also
 in its backups. Check the terms of each source before using it. Prices are not read from sources.
 
+## Friends
+
+On a computer, **Friends** shares products and prices with someone who has their own PriceDeck. You
+exchange files, by any app you like. Neither Home Assistant is opened to the other.
+
+1. Each person copies **Your code** and sends it to the other. The code is not a secret.
+2. Each person adds the other with **New friend** and pastes the code.
+3. Call each other and compare the numbers on both screens. If they are the same, confirm. If not,
+   someone changed a code on the way: remove the friend and start again.
+4. **Create file** makes a file that only this friend can open. They choose it in **Receive a file**.
+
+It works in one direction: your friend only sends something back if they create a file for you. A new
+file replaces the one before, and an older one is refused.
+
+- **Goes:** products, barcodes, photos, tags, groups, and the latest price of each store with its day.
+  Photos are included up to 8 MB in total, starting with the products changed last.
+- **Stays:** ratings, notes, the shopping list, names of people, recent searches and source keys.
+
+What you receive stays apart from your data. It fills in barcodes you do not have, as one of the
+**Sources**, and shows **Friends' prices** in products of the same barcode or group name. Removing a
+friend erases what they sent, but they keep what you already sent.
+
+Your private keys are in the PriceDeck data folder and in its backups, so keep those private.
+
 ## Real and test data
 
 **Menu > Database** changes this device to a separate test database, with a yellow bar at the top.

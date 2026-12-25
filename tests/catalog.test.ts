@@ -358,7 +358,7 @@ describe('groups', () => {
     const photo = await app.inject({ method: 'POST', url: `/api/photos/${id}`, payload: Buffer.from('ffd8ff000000000000000000', 'hex'), headers: { 'content-type': 'image/jpeg' } });
     const imageUrl = photo.json().url as string;
     expect((await put(id, ' Soap ', { description: 'For hands', imageUrl })).json()).toEqual({
-      id, name: 'Soap', description: 'For hands', imageUrl, productCount: 0, prices: [], withoutPrice: [],
+      id, name: 'Soap', description: 'For hands', imageUrl, productCount: 0, prices: [], withoutPrice: [], friendPrices: [],
     });
     const soap = request('Dove', { groupName: 'soap' });
     expect((await save(soap)).product.group).toEqual({ id, name: 'Soap' });

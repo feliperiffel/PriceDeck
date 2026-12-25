@@ -5,6 +5,7 @@ import type {
   BarcodeConflict, Group, GroupFields, GroupPrice, GroupSummary, GroupView, PriceEntry, ProductDetail, ProductHistory, ProductSummary, ProductView, RatingEntry, SaveError, SaveRequest, Store,
 } from '../shared/types.ts';
 import type { Db } from './db.ts';
+import { friendPrices } from './friend-prices.ts';
 import type { PhotoService } from './photos.ts';
 
 export class CatalogError extends Error {
@@ -175,7 +176,7 @@ export class CatalogService {
          WHERE m.group_id = ? AND p.archived_at IS NULL ORDER BY p.name`,
       )
       .all(id) as { id: string; name: string }[];
-    return { ...group, productCount: members.length, prices, withoutPrice: members.filter((member) => !priced.has(member.id)).map(({ id, name }) => ({ id, name })) };
+    return { ...group, productCount: members.length, prices, withoutPrice: members.filter((member) => !priced.has(member.id)).map(({ id, name }) => ({ id, name })), friendPrices: friendPrices(this.db, id) };
   }
 
   history(productId: string, userId: string, limit = 100): ProductHistory | null {
@@ -207,6 +208,7 @@ export class CatalogService {
       ...view,
       history: history.map((entry) => ({ ...entry, requiresLoyalty: entry.requiresLoyalty === 1 })),
       ratings: ratings.map((entry) => ({ ...entry, isCurrent: entry.isCurrent === 1 })),
+      friendPrices: view.product.group ? friendPrices(this.db, view.product.group.id) : [],
     };
   }
 

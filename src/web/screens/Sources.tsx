@@ -84,7 +84,7 @@ export function Sources({ active }: { active: boolean }) {
                 </label>
                 {entry.config
                   ? <button type="button" className="link" onClick={() => edit(entry.id)}>{t.edit}</button>
-                  : <small className="muted">{t.builtIn}</small>}
+                  : <small className="muted">{entry.isFriend ? t.fromFriendSource : t.builtIn}</small>}
               </li>
             ))}
           </ol>

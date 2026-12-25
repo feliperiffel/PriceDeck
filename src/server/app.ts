@@ -12,7 +12,10 @@ import type { LookupService } from './lookup.ts';
 import { ListService } from './list.ts';
 import { MAX_PHOTO_BYTES, PhotoService, readPhoto } from './photos.ts';
 import { RecentService } from './recent.ts';
-import { groupSchema, listSchema, saveSchema, sourceChangeSchema, sourceSchema, sourceTestSchema } from './save-schema.ts';
+import { FriendService } from './friends.ts';
+import type { Identity } from './identity.ts';
+import { MAX_FILE_BYTES } from './share-file.ts';
+import { friendChangeSchema, friendSchema, groupSchema, listSchema, saveSchema, sourceChangeSchema, sourceSchema, sourceTestSchema } from './save-schema.ts';
 import { SourceService } from './sources.ts';
 import { currentUser } from './users.ts';
 
@@ -34,8 +37,10 @@ const CSP = [
 export interface AppOptions {
   db: Db;
   lookup: LookupService;
+  /** The keys used with friends. Without them only the sharing stops. */
+  identity?: Identity;
   /** A second database to try things without touching the real one. */
-  test?: { db: Db; lookup: LookupService };
+  test?: { db: Db; lookup: LookupService; identity?: Identity };
   /** Used to copy the photos of the sources. */
   fetcher?: Fetch;
   /** Finds the addresses of a site. Only replaced in tests. */
@@ -46,7 +51,7 @@ export interface AppOptions {
   logger?: boolean;
 }
 
-export function buildApp({ db, lookup, test, fetcher, resolve, webRoot, allowAnyClient, logger = false }: AppOptions): FastifyInstance {
+export function buildApp({ db, lookup, identity, test, fetcher, resolve, webRoot, allowAnyClient, logger = false }: AppOptions): FastifyInstance {
   const app = Fastify({ logger, bodyLimit: 64 * 1024, logController: new LogController({ disableRequestLogging: true }) });
 
   app.addHook('onError', async (request, _reply, error) => {
@@ -63,7 +68,7 @@ export function buildApp({ db, lookup, test, fetcher, resolve, webRoot, allowAny
     reply.header('Referrer-Policy', 'no-referrer');
   });
 
-  app.register(routes({ name: 'real', db, lookup, fetcher, resolve }), { prefix: '/api' });
+  app.register(routes({ name: 'real', db, lookup, identity, fetcher, resolve }), { prefix: '/api' });
   if (test) app.register(routes({ name: 'test', ...test, fetcher, resolve, copyFrom: db }), { prefix: '/test/api' });
 
   if (webRoot) {
@@ -84,10 +89,11 @@ type DatabaseName = 'real' | 'test';
 const databaseSchema = { type: 'object', required: ['database'], properties: { database: { type: 'string', enum: ['real', 'test'] } } };
 
 /** Everything the page asks for. The real and the test database each have their own copy of these routes. */
-function routes({ name, db, lookup, fetcher, resolve, copyFrom }: {
+function routes({ name, db, lookup, identity, fetcher, resolve, copyFrom }: {
   name: DatabaseName;
   db: Db;
   lookup: LookupService;
+  identity?: Identity;
   fetcher?: Fetch;
   resolve?: Resolve;
   copyFrom?: Db;
@@ -241,6 +247,50 @@ function routes({ name, db, lookup, fetcher, resolve, copyFrom }: {
         return refuse(reply, error);
       }
     });
+
+    if (identity) {
+      const friends = new FriendService(db, identity);
+      const answer = async <T>(reply: FastifyReply, action: () => T) => {
+        try {
+          return action();
+        } catch (error) {
+          return refuse(reply, error);
+        }
+      };
+      const change = (reply: FastifyReply, action: () => void) =>
+        answer(reply, () => {
+          action();
+          return friends.list();
+        });
+
+      app.get('/friends', async () => friends.list());
+
+      app.put<{ Params: { id: string }; Body: { name: string; code: string } }>('/friends/:id', { schema: friendSchema }, (request, reply) =>
+        change(reply, () => friends.add(request.params.id, request.body.name, request.body.code)),
+      );
+
+      app.patch<{ Params: { id: string }; Body: { isVerified?: boolean; showPrices?: boolean } }>(
+        '/friends/:id',
+        { schema: friendChangeSchema },
+        (request, reply) => change(reply, () => friends.change(request.params.id, request.body)),
+      );
+
+      app.delete<{ Params: { id: string } }>('/friends/:id', (request, reply) => change(reply, () => friends.remove(request.params.id)));
+
+      app.get<{ Params: { id: string } }>('/friends/:id/file', (request, reply) =>
+        answer(reply, () => {
+          const file = friends.exportFor(request.params.id);
+          const day = new Date().toISOString().slice(0, 10);
+          return reply.header('Content-Disposition', `attachment; filename="pricedeck-${day}.pdshare"`).type('application/octet-stream').send(file);
+        }),
+      );
+
+      app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
+
+      app.post<{ Body: Buffer }>('/friends/file', { bodyLimit: MAX_FILE_BYTES }, (request, reply) =>
+        Buffer.isBuffer(request.body) ? answer(reply, () => friends.receive(request.body)) : reply.code(400).send({ error: 'INVALID' }),
+      );
+    }
 
     app.delete<{ Params: { id: string } }>('/prices/:id', async (request, reply) =>
       catalog.voidPrice(request.params.id) ? reply.code(204).send() : reply.code(404).send({ error: 'NOT_FOUND' }),

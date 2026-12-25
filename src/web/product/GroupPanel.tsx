@@ -44,11 +44,13 @@ export function GroupSummary({ name, prices, productId, onProduct, onEdit }: {
   );
 }
 
-export function GroupEditor({ draft, initial, isSaved, groups, invalid, busy, saving, message, onChoose, onSave, onCancel }: {
+export function GroupEditor({ draft, initial, isSaved, groups, sourceGroup, invalid, busy, saving, message, onChoose, onSave, onCancel }: {
   draft: ProductDraft;
   initial: ProductDraft;
   isSaved: boolean;
   groups: Group[];
+  /** The group in the PriceDeck of a friend, or empty. */
+  sourceGroup: string;
   invalid: boolean;
   busy: boolean;
   saving: boolean;
@@ -82,7 +84,7 @@ export function GroupEditor({ draft, initial, isSaved, groups, invalid, busy, sa
           disabled: isClash(group),
           detail: isClash(group) ? t.otherUnit : String(group.productCount),
         }))}
-        newSuggestion={product.name && suggested.length === 0 ? newGroupName(product) : undefined}
+        newSuggestion={sourceGroup && !findGroup(groups, sourceGroup) ? sourceGroup : product.name && suggested.length === 0 ? newGroupName(product) : undefined}
         invalid={invalid || (chosen && isClash(chosen))}
         hint={chosen ? (isClash(chosen) ? t.unitClash : `${t.existingGroup}: ${chosen.productCount}`) : draft.groupName ? t.newGroup : t.groupHelp}
         onChange={onChoose}
@@ -93,7 +95,11 @@ export function GroupEditor({ draft, initial, isSaved, groups, invalid, busy, sa
 
 /** Only a group that already exists is proposed. A new one is always created by a person. */
 export function proposeGroup(groups: Group[], draft: ProductDraft): string {
-  return suggestGroups(groups, { name: draft.name, tags: readTags(draft), baseUnit: readQuantity(draft)?.baseUnit ?? null })[0]?.name ?? '';
+  const baseUnit = readQuantity(draft)?.baseUnit ?? null;
+  // Before a person chooses, the draft holds the name used by a friend.
+  const same = findGroup(groups, draft.groupName);
+  if (same && (!same.baseUnit || !baseUnit || same.baseUnit === baseUnit)) return same.name;
+  return suggestGroups(groups, { name: draft.name, tags: readTags(draft), baseUnit })[0]?.name ?? '';
 }
 
 /** True when other products in the group are measured in another unit. */

@@ -122,6 +122,24 @@ export const sourceChangeSchema = {
   },
 };
 
+export const friendSchema = {
+  params: { type: 'object', properties: { id: uuid } },
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'code'],
+    properties: { name: { ...label, maxLength: 60 }, code: { type: 'string', maxLength: 500 } },
+  },
+};
+
+export const friendChangeSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { isVerified: { type: 'boolean' }, showPrices: { type: 'boolean' } },
+  },
+};
+
 /** Shape of ListRequest. */
 export const listSchema = {
   type: 'object',

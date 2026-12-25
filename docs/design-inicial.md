@@ -136,6 +136,17 @@ As quatro bases Open Facts (alimentos, beleza, produtos gerais e pet) são uma f
 
 A busca para quando houver **nome e quantidade**. Se vierem dados parciais, a fonte seguinte só preenche o que falta. Campos corrigidos à mão ficam em `products.locked_fields` e nunca são sobrescritos.
 
+### 3.5 Amigos
+
+Dois PriceDecks trocam arquivos cifrados, sem conexão entre as casas. O transporte é livre; um envio automático pode usar o mesmo arquivo depois.
+
+- **Chaves:** um par Ed25519 assina e um X25519 recebe. Ficam em `/data/sharing-key.json`, fora do banco, para não aparecerem em Dados, na cópia de teste nem sumirem ao apagar os dados. O banco de teste tem as suas.
+- **Arquivo:** chave X25519 de uso único, HKDF-SHA256 e AES-256-GCM. A assinatura cobre o destinatário, então o arquivo não pode ser repassado como se fosse para outra pessoa.
+- **Pareamento:** os dois comparam números calculados a partir dos dois códigos. Antes disso nada é enviado nem aceito.
+- **Recebimento:** o conteúdo é validado campo a campo, mesmo com assinatura certa. Fica nas tabelas `shared_*`, substituídas a cada arquivo, e um arquivo mais antigo é recusado.
+- **Uso:** o amigo vira uma linha em `sources` com `connector = 'friend'`. Os preços aparecem à parte e nunca entram na comparação do grupo.
+- **Limite:** não há sigilo futuro. Quem obtiver a chave privada, por exemplo de um backup, consegue abrir os arquivos já enviados para ela.
+
 ## 4. Modelo de dados
 
 ```mermaid

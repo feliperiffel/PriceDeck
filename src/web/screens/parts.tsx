@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { formatMoney, formatPpsu } from '../../shared/price.ts';
-import type { PriceView } from '../../shared/types.ts';
+import type { FriendPrice, PriceView } from '../../shared/types.ts';
 import { photoUrl } from '../database.ts';
 import { formatDate, isOldPrice } from '../format.ts';
 import { locale, t } from '../i18n.ts';
@@ -44,6 +44,34 @@ export function Score({ average, count }: { average: number | null; count?: numb
 export function PriceDate({ date, onlyOld }: { date: string; onlyOld?: boolean }) {
   if (isOldPrice(date)) return <span className="warn">{t.oldPrice}: {formatDate(date)}</span>;
   return onlyOld ? null : <>{formatDate(date)}</>;
+}
+
+/** What friends paid, apart from the prices registered here. */
+export function FriendPrices({ prices }: { prices: FriendPrice[] }) {
+  if (prices.length === 0) return null;
+  return (
+    <details>
+      <summary>{t.friendPrices} <span className="muted">{prices.length}</span></summary>
+      <ul className="entries">
+        {prices.map((entry, index) => (
+          <li key={index}>
+            <div className="row price-row">
+              <span>
+                {entry.productName}
+                <small className="muted">
+                  {entry.friendName} · {entry.storeName}{entry.needsLoyalty && ` · ${t.loyaltyShort}`} · <PriceDate date={entry.observedOn} />
+                </small>
+              </span>
+              <span className="amounts mono">
+                <span>{formatPpsu(entry.ppsu, entry.baseUnit, entry.currency, locale)}</span>
+                <small className="muted">{formatMoney(entry.price, entry.currency, locale)}</small>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 /** Prices of a group, best first. */

@@ -11,6 +11,9 @@ export interface SourceProduct {
   description?: string;
   imageUrl?: string;
   quantityText?: string;
+  /** Already measured, when the source is another PriceDeck. */
+  quantity?: Quantity;
+  groupName?: string;
   tags?: string[];
 }
 
@@ -35,6 +38,7 @@ export interface LookupProduct {
   imageUrl?: string;
   quantityText?: string;
   quantity?: Quantity;
+  groupName?: string;
   tags: string[];
   sources: string[];
 }
@@ -205,6 +209,7 @@ export interface GroupView extends GroupFields {
   /** Current prices, best first. */
   prices: GroupPrice[];
   withoutPrice: { id: string; name: string }[];
+  friendPrices: FriendPrice[];
 }
 
 export interface ProductFields {
@@ -289,6 +294,8 @@ export interface ProductHistory extends ProductView {
   history: PriceEntry[];
   /** Every rating, newest first. */
   ratings: RatingEntry[];
+  /** For the whole group of the product. */
+  friendPrices: FriendPrice[];
 }
 
 /** Where products are looked up. config is null for the ones that come with the app. */
@@ -298,6 +305,8 @@ export interface LookupSource {
   isActive: boolean;
   needsConfirmation: boolean;
   config: SourceConfig | null;
+  /** What a friend sent. It is managed with the friend. */
+  isFriend: boolean;
   /** The key itself never leaves the server. */
   hasKey: boolean;
 }
@@ -332,6 +341,48 @@ export interface SourceTest {
   product: SourceProduct | null;
 }
 
+/** A price that a friend sent, for comparison only. */
+export interface FriendPrice {
+  friendName: string;
+  productName: string;
+  storeName: string;
+  currency: string;
+  price: number;
+  /** In cents per g, ml or unit. */
+  ppsu: number;
+  baseUnit: BaseUnit;
+  needsLoyalty: boolean;
+  /** Only the day. */
+  observedOn: string;
+}
+
+export interface Friend {
+  id: string;
+  name: string;
+  /** Both people compared the safety number. Nothing is exchanged before that. */
+  isVerified: boolean;
+  safetyNumber: string;
+  showPrices: boolean;
+  /** When the last file received was made. */
+  receivedAt: string | null;
+  /** How many products came in it. */
+  products: number;
+}
+
+export interface FriendList {
+  /** The public code of this PriceDeck. */
+  code: string;
+  friends: Friend[];
+}
+
+/** What came in a file. */
+export interface FriendReceipt {
+  friendId: string;
+  friendName: string;
+  products: number;
+  prices: number;
+}
+
 /** A table of the database, or a view, which is calculated from the tables. */
 export interface DataTable {
   name: string;
@@ -347,4 +398,4 @@ export interface DataPage {
   pageSize: number;
 }
 
-export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'GROUP_EXISTS' | 'GROUP_IN_USE' | 'NAME_IN_USE' | 'BAD_ADDRESS' | 'NOT_FOUND' | 'INVALID';
+export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'GROUP_EXISTS' | 'GROUP_IN_USE' | 'NAME_IN_USE' | 'BAD_ADDRESS' | 'BAD_CODE' | 'OWN_CODE' | 'FRIEND_EXISTS' | 'NOT_VERIFIED' | 'BAD_FILE' | 'UNKNOWN_SENDER' | 'OLD_FILE' | 'NOT_FOUND' | 'INVALID';

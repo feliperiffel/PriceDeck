@@ -47,6 +47,7 @@ export function withSourceData(draft: ProductDraft, product: LookupProduct): Pro
     brand: draft.brand || (product.brand ?? ''),
     imageUrl: draft.imageUrl ?? product.imageUrl ?? null,
     tags: draft.tags.length ? draft.tags : product.tags,
+    groupName: draft.groupName || (product.groupName ?? ''),
     ...(product.quantity && !draft.amount ? quantityFields(product.quantity) : {}),
   };
 }

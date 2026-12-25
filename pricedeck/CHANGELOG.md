@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- New on computers: **Friends**. Share your products and latest prices with a friend who also has
+  PriceDeck, by exchanging encrypted files. No password, open port or access to Home Assistant.
+- Barcodes you do not have yet are filled in with what a friend sent, and their prices appear apart
+  from yours.
+- The database changes in this version. A copy of the previous one is kept automatically.
+
 ## 0.6.0
 
 - New on computers: **Sources**. Choose the order in which products are looked up, pause a source, or

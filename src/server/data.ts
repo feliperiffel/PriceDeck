@@ -10,6 +10,7 @@ const NAMES: Record<string, string> = {
   group_id: 'SELECT name FROM product_groups',
   owner_id: 'SELECT name FROM (SELECT id, name FROM products UNION ALL SELECT id, name FROM product_groups)',
   source_id: 'SELECT name FROM sources',
+  contact_id: 'SELECT name FROM contacts',
   tag_id: 'SELECT name FROM tags',
   user_id: 'SELECT display_name FROM users',
   created_by: 'SELECT display_name FROM users',
@@ -68,7 +69,7 @@ export class DataService {
   reset(): void {
     this.replaceAll((table) => {
       if (table === 'users') return;
-      this.db.exec(`DELETE FROM ${quote(table)}${table === 'sources' ? " WHERE slug LIKE 'store-%'" : ''}`);
+      this.db.exec(`DELETE FROM ${quote(table)}${table === 'sources' ? " WHERE slug LIKE 'store-%' OR connector = 'friend'" : ''}`);
     });
   }
 
@@ -84,6 +85,8 @@ export class DataService {
         for (const row of other.prepare(`SELECT ${names} FROM ${quote(table)} ORDER BY rowid`).iterate()) {
           insert.run(...(Object.values(row as object) as (string | number | null | Uint8Array)[]));
         }
+        // Each database has its own keys, so the numbers compared with a friend are no longer the same.
+        if (table === 'contacts') this.db.exec('UPDATE contacts SET is_verified = 0');
       },
     );
   }

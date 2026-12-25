@@ -6,7 +6,7 @@ import { CatalogError } from './catalog.ts';
 import { askJsonApi, isAllowedAddress, JSON_API, toSourceProduct, type Resolve, type StoredConfig } from './connectors/json-api.ts';
 import { ConnectorError, type Fetch } from './connectors/types.ts';
 import type { Db } from './db.ts';
-import { LOOKUP_CACHE } from './lookup.ts';
+import { FRIEND, LOOKUP_CACHE } from './lookup.ts';
 
 interface Row {
   id: string;
@@ -131,7 +131,7 @@ export class SourceService {
 }
 
 function view(row: Row): LookupSource {
-  const base = { id: row.id, name: row.name, isActive: row.isActive === 1, needsConfirmation: row.needsConfirmation === 1 };
+  const base = { id: row.id, name: row.name, isActive: row.isActive === 1, needsConfirmation: row.needsConfirmation === 1, isFriend: row.connector === FRIEND };
   if (row.connector !== JSON_API || !row.config) return { ...base, config: null, hasKey: false };
   const { key, ...config } = JSON.parse(row.config) as StoredConfig;
   return { ...base, config, hasKey: !!key };
