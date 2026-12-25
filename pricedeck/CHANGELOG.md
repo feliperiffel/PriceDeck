@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- New on computers: **Sources**. Choose the order in which products are looked up, pause a source, or
+  let it only suggest.
+- Add a source without programming, if it answers a barcode with JSON: paste its address, test it with
+  a barcode and point at the name, quantity and other fields. Access keys are never shown again.
+- Stores can be renamed or taken out of use there. Their prices are kept.
+
 ## 0.5.0
 
 - New in Menu: **Groups**. Create a group before it has products, and give any group a photo and a

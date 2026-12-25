@@ -1,9 +1,10 @@
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { normalizeBarcode } from '../shared/barcode.ts';
-import type { CaptureMethod, DiagnosticEntry, GroupFields, ListRequest, Me, SaveRequest, RecentRequest, ScanResult } from '../shared/types.ts';
+import type { CaptureMethod, DiagnosticEntry, GroupFields, ListRequest, Me, SaveRequest, RecentRequest, ScanResult, SourceSave, SourceTestRequest } from '../shared/types.ts';
 import { VERSION } from '../shared/version.ts';
 import { CatalogError, CatalogService } from './catalog.ts';
+import type { Resolve } from './connectors/json-api.ts';
 import type { Fetch } from './connectors/types.ts';
 import type { Db } from './db.ts';
 import { DataService, type DataQuery } from './data.ts';
@@ -11,7 +12,8 @@ import type { LookupService } from './lookup.ts';
 import { ListService } from './list.ts';
 import { MAX_PHOTO_BYTES, PhotoService, readPhoto } from './photos.ts';
 import { RecentService } from './recent.ts';
-import { groupSchema, listSchema, saveSchema } from './save-schema.ts';
+import { groupSchema, listSchema, saveSchema, sourceChangeSchema, sourceSchema, sourceTestSchema } from './save-schema.ts';
+import { SourceService } from './sources.ts';
 import { currentUser } from './users.ts';
 
 /** The only address Home Assistant uses to reach an app through ingress. */
@@ -36,13 +38,15 @@ export interface AppOptions {
   test?: { db: Db; lookup: LookupService };
   /** Used to copy the photos of the sources. */
   fetcher?: Fetch;
+  /** Finds the addresses of a site. Only replaced in tests. */
+  resolve?: Resolve;
   webRoot?: string;
   /** Accept any client. Only for development on this computer. */
   allowAnyClient: boolean;
   logger?: boolean;
 }
 
-export function buildApp({ db, lookup, test, fetcher, webRoot, allowAnyClient, logger = false }: AppOptions): FastifyInstance {
+export function buildApp({ db, lookup, test, fetcher, resolve, webRoot, allowAnyClient, logger = false }: AppOptions): FastifyInstance {
   const app = Fastify({ logger, bodyLimit: 64 * 1024, logController: new LogController({ disableRequestLogging: true }) });
 
   app.addHook('onError', async (request, _reply, error) => {
@@ -59,8 +63,8 @@ export function buildApp({ db, lookup, test, fetcher, webRoot, allowAnyClient, l
     reply.header('Referrer-Policy', 'no-referrer');
   });
 
-  app.register(routes({ name: 'real', db, lookup, fetcher }), { prefix: '/api' });
-  if (test) app.register(routes({ name: 'test', ...test, fetcher, copyFrom: db }), { prefix: '/test/api' });
+  app.register(routes({ name: 'real', db, lookup, fetcher, resolve }), { prefix: '/api' });
+  if (test) app.register(routes({ name: 'test', ...test, fetcher, resolve, copyFrom: db }), { prefix: '/test/api' });
 
   if (webRoot) {
     app.register(fastifyStatic, {
@@ -80,11 +84,12 @@ type DatabaseName = 'real' | 'test';
 const databaseSchema = { type: 'object', required: ['database'], properties: { database: { type: 'string', enum: ['real', 'test'] } } };
 
 /** Everything the page asks for. The real and the test database each have their own copy of these routes. */
-function routes({ name, db, lookup, fetcher, copyFrom }: {
+function routes({ name, db, lookup, fetcher, resolve, copyFrom }: {
   name: DatabaseName;
   db: Db;
   lookup: LookupService;
   fetcher?: Fetch;
+  resolve?: Resolve;
   copyFrom?: Db;
 }) {
   return async (app: FastifyInstance): Promise<void> => {
@@ -193,6 +198,49 @@ function routes({ name, db, lookup, fetcher, copyFrom }: {
         }
       },
     );
+
+    const sources = new SourceService(db, fetcher, resolve);
+    /** Every change answers with the whole list, which is short. */
+    const changeSources = (reply: FastifyReply, action: () => void) => {
+      try {
+        action();
+        return sources.list();
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    };
+
+    app.get('/sources', async () => sources.list());
+
+    app.put<{ Params: { id: string }; Body: SourceSave }>('/sources/:id', { schema: sourceSchema }, async (request, reply) =>
+      changeSources(reply, () => sources.save(request.params.id, request.body)),
+    );
+
+    app.patch<{ Params: { id: string }; Body: { isActive?: boolean; needsConfirmation?: boolean; name?: string } }>(
+      '/sources/:id',
+      { schema: sourceChangeSchema },
+      async (request, reply) => changeSources(reply, () => sources.change(request.params.id, request.body)),
+    );
+
+    app.delete<{ Params: { id: string } }>('/sources/:id', async (request, reply) =>
+      changeSources(reply, () => sources.remove(request.params.id)),
+    );
+
+    app.post<{ Body: { ids: string[] } }>(
+      '/sources/order',
+      { schema: { body: { type: 'object', required: ['ids'], properties: { ids: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 64 } } } } } },
+      async (request, reply) => changeSources(reply, () => sources.order(request.body.ids)),
+    );
+
+    app.post<{ Body: SourceTestRequest }>('/sources/test', { schema: sourceTestSchema }, async (request, reply) => {
+      const barcode = normalizeBarcode(request.body.barcode);
+      if (!barcode) return reply.code(400).send({ error: 'INVALID_BARCODE' });
+      try {
+        return await sources.test({ ...request.body, barcode });
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    });
 
     app.delete<{ Params: { id: string } }>('/prices/:id', async (request, reply) =>
       catalog.voidPrice(request.params.id) ? reply.code(204).send() : reply.code(404).send({ error: 'NOT_FOUND' }),

@@ -10,8 +10,9 @@ import menu from '../icons/menu.webp';
 import recent from '../icons/recent.webp';
 import scan from '../icons/scan.webp';
 import search from '../icons/search.webp';
+import sources from '../icons/sources.svg';
 
-const ICONS = { add, camera, compare, data, lightOff, lightOn, list, logo, menu, recent, scan, search };
+const ICONS = { add, camera, compare, data, lightOff, lightOn, list, logo, menu, recent, scan, search, sources };
 
 /** Decorative: the button or title next to it says what it is. */
 export function Icon({ name, size = 30 }: { name: keyof typeof ICONS; size?: number }) {

@@ -10,7 +10,7 @@ const dev = process.env['PRICEDECK_DEV'] === '1';
 const dataDir = process.env['PRICEDECK_DATA'] ?? '/data';
 const port = Number(process.env['PRICEDECK_PORT'] ?? 8099);
 
-const newLookup = (from: Db) => new LookupService(from, [openFacts(fetch), upcItemDb(fetch)]);
+const newLookup = (from: Db) => new LookupService(from, [openFacts(fetch), upcItemDb(fetch)], fetch);
 const db = openDb(join(dataDir, 'pricedeck.db'));
 const testDb = openTestDb();
 const app = buildApp({

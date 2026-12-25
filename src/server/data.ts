@@ -64,7 +64,7 @@ export class DataService {
     return `\uFEFF${lines.map((line) => line.map(csvField).join(',')).join('\r\n')}\r\n`;
   }
 
-  /** Erases everything but the people and the sources that come with the app. */
+  /** Erases everything but the people, the stores that come with the app and where products are looked up. */
   reset(): void {
     this.replaceAll((table) => {
       if (table === 'users') return;
@@ -120,6 +120,8 @@ export class DataService {
     const columns = info.map((column) => column.name);
     const fields = info.map(({ name: column, type }) => {
       const source = `x.${quote(column)}`;
+      // The keys of the sources stay out of the screen and of the files.
+      if (name === 'sources' && column === 'config') return `json_remove(${source}, '$.key') AS ${quote(column)}`;
       if (type === 'BLOB') return `length(${source}) || ' bytes' AS ${quote(column)}`;
       return NAMES[column] ? `coalesce((${NAMES[column]} WHERE id = ${source}), ${source}) AS ${quote(column)}` : source;
     });

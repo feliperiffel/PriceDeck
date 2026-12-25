@@ -1,5 +1,6 @@
 import type { ListOp } from './list.ts';
 import type { BaseUnit, Quantity } from './quantity.ts';
+import type { SourceConfig, SourceFieldMap, SourceValue } from './sources.ts';
 
 export interface SourceProduct {
   externalId: string;
@@ -290,6 +291,47 @@ export interface ProductHistory extends ProductView {
   ratings: RatingEntry[];
 }
 
+/** Where products are looked up. config is null for the ones that come with the app. */
+export interface LookupSource {
+  id: string;
+  name: string;
+  isActive: boolean;
+  needsConfirmation: boolean;
+  config: SourceConfig | null;
+  /** The key itself never leaves the server. */
+  hasKey: boolean;
+}
+
+export interface SourceList {
+  /** In the order they are asked. */
+  lookups: LookupSource[];
+  stores: { id: string; name: string; isActive: boolean; prices: number }[];
+}
+
+export interface SourceSave {
+  name: string;
+  needsConfirmation: boolean;
+  config: SourceConfig;
+  /** Absent to keep the saved one, and empty to erase it. */
+  key?: string;
+}
+
+export interface SourceTestRequest {
+  id: string;
+  barcode: string;
+  config: SourceConfig;
+  key?: string;
+}
+
+export interface SourceTest {
+  status: LookupStatus;
+  /** Everything the source answered. */
+  values: SourceValue[];
+  guess: SourceFieldMap;
+  /** With the fields chosen so far. */
+  product: SourceProduct | null;
+}
+
 /** A table of the database, or a view, which is calculated from the tables. */
 export interface DataTable {
   name: string;
@@ -305,4 +347,4 @@ export interface DataPage {
   pageSize: number;
 }
 
-export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'GROUP_EXISTS' | 'GROUP_IN_USE' | 'NOT_FOUND' | 'INVALID';
+export type SaveError = 'UNIT_MISMATCH' | 'BARCODE_IN_USE' | 'GROUP_EXISTS' | 'GROUP_IN_USE' | 'NAME_IN_USE' | 'BAD_ADDRESS' | 'NOT_FOUND' | 'INVALID';

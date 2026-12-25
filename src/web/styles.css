@@ -355,3 +355,12 @@ td.number { text-align: right; font-variant-numeric: tabular-nums; }
 .pager button { min-height: 40px; }
 .desktop .list-table { margin: 0 -20px; }
 .desktop .list-table > ul > li:has(.row[aria-current]) { background: #20243a; }
+
+.source-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.source-list li { padding: 10px 0; border-top: 1px solid var(--line); }
+.source-list strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.source-list .icon { margin: 0; }
+.source-list .check { min-height: 32px; font-size: 0.875rem; }
+.source-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.good-hint { border-color: var(--mint); }
+details > .stack { margin-top: 12px; }

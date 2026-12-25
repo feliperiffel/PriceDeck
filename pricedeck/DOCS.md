@@ -47,6 +47,22 @@ products can be deleted.
 Each barcode belongs to only one product. When you add another product with the same barcode, it is
 saved without it and both show a warning. In **Menu > Duplicate barcodes**, choose which one keeps it.
 
+## Sources
+
+On a computer, **Sources** shows where unknown barcodes are looked up, in order. You can change the
+order, pause a source, or make it only suggest.
+
+To add a source, it must have an address that answers a barcode with JSON:
+
+1. Choose **New source** and paste the address, with `{barcode}` in place of the barcode. If the
+   source gives you an access key, type it in its field and write `{key}` where it goes.
+2. Test it with a barcode the source knows. PriceDeck guesses where each thing is.
+3. Correct the fields if needed, and save. A new source goes to the end and only suggests, until you
+   change that.
+
+Only public `https://` sites are accepted. The key is saved in the PriceDeck database, so it is also
+in its backups. Check the terms of each source before using it. Prices are not read from sources.
+
 ## Real and test data
 
 **Menu > Database** changes this device to a separate test database, with a yellow bar at the top.

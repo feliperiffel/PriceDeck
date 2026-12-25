@@ -109,6 +109,8 @@ Regras:
 
 Nenhuma tabela ou tela muda.
 
+**Sem programar:** na tela Fontes, só no computador, a pessoa adiciona uma fonte com `connector = 'json-api'`. O endereço, os campos e a chave ficam em `sources.config`. Só são aceitos sites públicos em HTTPS, sem redirecionamento, e a chave nunca volta para a página nem aparece em Dados. Em 2026-12-25, as buscas do Lidl e do SuperValu não encontraram produtos pelo código de barras, então elas não servem para este tipo de fonte.
+
 ### 3.4 Ordem de busca por código
 
 A ordem **não fica no código**. Ela vem de `sources.lookup_order` e pode ser alterada no Menu. O app só tem duas etapas fixas: começa pelos produtos já cadastrados e termina no cadastro manual. Entre elas, percorre as fontes ativas:

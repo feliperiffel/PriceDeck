@@ -1,6 +1,6 @@
 import type {
   BarcodeConflict, CaptureMethod, DataPage, DataTable, DiagnosticEntry, Group, GroupFields, GroupView, ListItem, ListRequest, LookupResult, Me, ProductHistory, ProductSummary, ProductView, RecentItem,
-  RecentRequest, SaveRequest, ScanResult, Store,
+  RecentRequest, SaveRequest, ScanResult, SourceList, SourceSave, SourceTest, SourceTestRequest, Store,
 } from '../shared/types.ts';
 import { apiBase } from './database.ts';
 
@@ -73,6 +73,13 @@ export const api = {
   conflicts: () => call<BarcodeConflict[]>('conflicts'),
   /** Leaves the barcode only with this product. Returns what is still open. */
   resolveConflict: (id: string, productId: string) => post<BarcodeConflict[]>(`conflicts/${id}`, { productId }),
+  sources: () => call<SourceList>('sources'),
+  saveSource: (id: string, source: SourceSave) => post<SourceList>(`sources/${id}`, source, undefined, 'PUT'),
+  changeSource: (id: string, values: { isActive?: boolean; needsConfirmation?: boolean; name?: string }) =>
+    post<SourceList>(`sources/${id}`, values, undefined, 'PATCH'),
+  orderSources: (ids: string[]) => post<SourceList>('sources/order', { ids }),
+  deleteSource: (id: string) => call<SourceList>(`sources/${id}`, { method: 'DELETE' }),
+  testSource: (request: SourceTestRequest) => post<SourceTest>('sources/test', request),
   deletePrice: (id: string) => call<void>(`prices/${id}`, { method: 'DELETE' }),
   product: (id: string) => call<ProductView>(`products/${id}`),
   /** For a product or a group. Returns the address of the photo. */

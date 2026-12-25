@@ -1,3 +1,5 @@
+import { SOURCE_FIELDS } from '../shared/sources.ts';
+
 const uuid = { type: 'string', pattern: '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' };
 const label = { type: 'string', maxLength: 200, pattern: '\\S' };
 const photo = 'api/photos/[0-9a-f-]{36}';
@@ -71,6 +73,52 @@ export const groupSchema = {
       description: { type: 'string', nullable: true, maxLength: 1000 },
       imageUrl: { type: 'string', nullable: true, pattern: `^${photo}$` },
     },
+  },
+};
+
+const path = { type: 'string', maxLength: 300 };
+const sourceConfig = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['url', 'headerName', 'headerValue', 'fields', 'secondsBetween'],
+  properties: {
+    url: { type: 'string', maxLength: 1000 },
+    headerName: { type: 'string', maxLength: 100, pattern: '^[A-Za-z0-9-]*$' },
+    headerValue: { type: 'string', maxLength: 500, pattern: '^[ -~]*$' },
+    fields: {
+      type: 'object',
+      additionalProperties: false,
+      properties: Object.fromEntries(SOURCE_FIELDS.map((field) => [field, path])),
+    },
+    secondsBetween: { type: 'number', minimum: 0, maximum: 3600 },
+  },
+};
+const sourceKey = { type: 'string', maxLength: 500, pattern: '^[!-~]*$' };
+
+export const sourceSchema = {
+  params: { type: 'object', properties: { id: uuid } },
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'needsConfirmation', 'config'],
+    properties: { name: { ...label, maxLength: 60 }, needsConfirmation: { type: 'boolean' }, config: sourceConfig, key: sourceKey },
+  },
+};
+
+export const sourceTestSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['id', 'barcode', 'config'],
+    properties: { id: uuid, barcode: { type: 'string', maxLength: 32 }, config: sourceConfig, key: sourceKey },
+  },
+};
+
+export const sourceChangeSchema = {
+  body: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { isActive: { type: 'boolean' }, needsConfirmation: { type: 'boolean' }, name: { ...label, maxLength: 60 } },
   },
 };
 

@@ -12,11 +12,12 @@ import { Browser } from './screens/Browser.tsx';
 import { Data } from './screens/Data.tsx';
 import { Menu } from './screens/Menu.tsx';
 import { Search } from './screens/Search.tsx';
+import { Sources } from './screens/Sources.tsx';
 import { ShoppingList } from './screens/ShoppingList.tsx';
 
 type Tab = keyof typeof t.tabs;
 const PHONE_TABS: Tab[] = ['search', 'list', 'add', 'menu'];
-const DESKTOP_TABS: Tab[] = ['search', 'list', 'add', 'data', 'menu'];
+const DESKTOP_TABS: Tab[] = ['search', 'list', 'add', 'sources', 'data', 'menu'];
 
 export function App() {
   const desktop = useDesktopLayout();
@@ -24,7 +25,7 @@ export function App() {
   const [chosen, setTab] = useState<Tab>('search');
   // The window may become narrow while a desktop page is open.
   const tab = tabs.includes(chosen) ? chosen : 'search';
-  const [taps, setTaps] = useState<Record<Tab, number>>({ search: 0, list: 0, add: 0, data: 0, menu: 0 });
+  const [taps, setTaps] = useState<Record<Tab, number>>({ search: 0, list: 0, add: 0, sources: 0, data: 0, menu: 0 });
   const [addRequest, setAddRequest] = useState<OpenRequest | null>(null);
   const [me, setMe] = useState<Me | null>(null);
 
@@ -94,6 +95,7 @@ export function App() {
         <main className="split" hidden={tab !== 'menu'}>
           <Browser active={tab === 'menu'} taps={taps.menu}>{(props) => <Menu {...props} me={me} taps={taps.menu} />}</Browser>
         </main>
+        {desktop && <main className="split" hidden={tab !== 'sources'}><Sources active={tab === 'sources'} /></main>}
         {desktop && <main className="split data" hidden={tab !== 'data'}><Data active={tab === 'data'} /></main>}
         <nav>
           {tabs.map((name) => (

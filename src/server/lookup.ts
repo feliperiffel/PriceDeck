@@ -1,27 +1,34 @@
 import type { LookupProduct, LookupResult, LookupStatus, LookupStep, SourceProduct } from '../shared/types.ts';
 import { parseQuantity } from '../shared/quantity.ts';
 import type { Db } from './db.ts';
-import { ConnectorError, type SourceConnector } from './connectors/types.ts';
+import { JSON_API, jsonApi, type Resolve, type StoredConfig } from './connectors/json-api.ts';
+import { ConnectorError, type Fetch, type SourceConnector } from './connectors/types.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const FOUND_TTL = 7 * DAY;
 const NOT_FOUND_TTL = DAY;
 const MAX_WAIT_MS = 3000;
-const CACHE = 'lookup-cache';
+export const LOOKUP_CACHE = 'lookup-cache';
 
 interface SourceRow {
   slug: string;
   connector: string;
+  config: string | null;
   needs_confirmation: number;
 }
 
 export class LookupService {
   private readonly db: Db;
   private readonly connectors: Map<string, SourceConnector>;
+  private readonly fetcher: Fetch | undefined;
+  private readonly resolve: Resolve | undefined;
   private readonly nextSlot = new Map<string, number>();
 
-  constructor(db: Db, connectors: SourceConnector[]) {
+  /** The fetcher is for the sources added by a person. */
+  constructor(db: Db, connectors: SourceConnector[], fetcher?: Fetch, resolve?: Resolve) {
     this.db = db;
+    this.fetcher = fetcher;
+    this.resolve = resolve;
     this.connectors = new Map(connectors.map((connector) => [connector.key, connector]));
   }
 
@@ -32,7 +39,7 @@ export class LookupService {
     let suggestion: LookupProduct | null = null;
 
     for (const source of this.sources()) {
-      const connector = this.connectors.get(source.connector);
+      const connector = this.connectorOf(source);
       if (!connector?.lookupByBarcode) continue;
       const { step, product } = await this.ask(source.slug, connector, barcode);
       steps.push(step);
@@ -49,10 +56,15 @@ export class LookupService {
     return { barcode, product, suggestion, complete: isComplete(trusted), steps };
   }
 
+  private connectorOf({ slug, connector, config }: SourceRow): SourceConnector | undefined {
+    if (connector !== JSON_API) return this.connectors.get(connector);
+    return this.fetcher && config ? jsonApi(this.fetcher, slug, JSON.parse(config) as StoredConfig, this.resolve) : undefined;
+  }
+
   private sources(): SourceRow[] {
     return this.db
       .prepare(
-        `SELECT slug, connector, needs_confirmation FROM sources
+        `SELECT slug, connector, config, needs_confirmation FROM sources
          WHERE is_active = 1 AND lookup_order IS NOT NULL
          ORDER BY lookup_order, slug`,
       )
@@ -96,7 +108,7 @@ export class LookupService {
   private readCache(key: string): { product: SourceProduct | null } | null {
     const row = this.db
       .prepare('SELECT data FROM documents WHERE collection = ? AND key = ? AND expires_at > ?')
-      .get(CACHE, key, new Date().toISOString()) as { data: string } | undefined;
+      .get(LOOKUP_CACHE, key, new Date().toISOString()) as { data: string } | undefined;
     return row ? JSON.parse(row.data) : null;
   }
 
@@ -105,7 +117,7 @@ export class LookupService {
     const expires = new Date(now + (product ? FOUND_TTL : NOT_FOUND_TTL)).toISOString();
     this.db
       .prepare('INSERT OR REPLACE INTO documents (collection, key, data, expires_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-      .run(CACHE, key, JSON.stringify({ product }), expires, new Date(now).toISOString());
+      .run(LOOKUP_CACHE, key, JSON.stringify({ product }), expires, new Date(now).toISOString());
   }
 }
 

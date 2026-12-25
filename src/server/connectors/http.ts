@@ -4,11 +4,16 @@ import { ConnectorError, type Fetch } from './types.ts';
 const TIMEOUT_MS = 8000;
 
 /** Fetches JSON, translating every failure to a ConnectorError. A 404 returns null. */
-export async function getJson(fetcher: Fetch, url: string): Promise<unknown> {
+export async function getJson(
+  fetcher: Fetch,
+  url: string,
+  { headers, redirect = 'follow' }: { headers?: Record<string, string>; redirect?: 'follow' | 'manual' } = {},
+): Promise<unknown> {
   let response: Response;
   try {
     response = await fetcher(url, {
-      headers: { 'User-Agent': `PriceDeck/${VERSION}`, Accept: 'application/json' },
+      headers: { 'User-Agent': `PriceDeck/${VERSION}`, Accept: 'application/json', ...headers },
+      redirect,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {
