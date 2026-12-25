@@ -39,7 +39,7 @@ main {
   gap: 16px;
   max-width: 560px;
   margin: 0 auto;
-  padding: 16px 16px calc(96px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(96px + env(safe-area-inset-bottom) + var(--covered, 0px));
 }
 section, details {
   display: grid;
@@ -142,6 +142,8 @@ nav {
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
+/* The keyboard leaves little room, and the tabs would cover the field. */
+.typing div:not(.desktop) > nav { display: none; }
 nav button { flex: 1; gap: 4px; min-width: 0; min-height: 64px; padding: 8px 4px; border: 0; border-radius: 0; background: none; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
 nav button[aria-current] { color: var(--iris); }
 nav button:focus-visible { outline-offset: -3px; }

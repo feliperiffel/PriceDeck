@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3
+
+- The field you are typing in always stays visible above the keyboard, with its label and options.
+- On phones, the tabs at the bottom hide while the keyboard is open.
+
 ## 0.4.2
 
 - The button to remove from the list only appears in a group opened from the list.
