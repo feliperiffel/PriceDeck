@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { formatMoney, formatPpsu, formatQuantity } from '../../shared/price.ts';
 import { fold } from '../../shared/text.ts';
 import type { Group, GroupPrice, ListItem, ProductSummary } from '../../shared/types.ts';
@@ -7,32 +7,16 @@ import { Icon } from '../components/Icon.tsx';
 import { locale, t } from '../i18n.ts';
 import { changeList, isListed, useShoppingList } from '../listStore.ts';
 import type { BaseProps } from './Browser.tsx';
-import { PriceDate, Thumb } from './parts.tsx';
+import { Thumb } from './parts.tsx';
 
 export function ShoppingList({ active, current, lists, onOpen }: BaseProps) {
   const { items, offline, waiting } = useShoppingList();
-  /** Null shows the best price of any store. */
-  const [storeId, setStoreId] = useState<string | null>(null);
+  /** The store the person is in. It only highlights what to buy there and never changes a price. */
+  const [store, setStore] = useState<ListStore | null>(null);
   const open = items?.filter((item) => !item.checked) ?? [];
   const checked = items?.filter((item) => item.checked) ?? [];
-  const stores = countStores(open, storeId, items ?? []);
-  const inStore = (item: ListItem) => item.prices.find((price) => !storeId || price.storeId === storeId);
-  // Array.sort keeps the order of what is equal, so rows only move when a store is chosen.
-  const sorted = storeId ? [...open].sort((a, b) => Number(!inStore(a)) - Number(!inStore(b))) : open;
-
-  function row(item: ListItem) {
-    const { groupId } = item;
-    return (
-      <Row
-        key={fold(item.name)}
-        item={item}
-        price={inStore(item)}
-        storeName={stores.find((store) => store.id === storeId)?.name}
-        current={!!groupId && current?.id === groupId}
-        onOpen={groupId ? () => onOpen({ kind: 'group', id: groupId }) : undefined}
-      />
-    );
-  }
+  const isElsewhere = (item: ListItem) => !!store && item.prices[0]?.storeId !== store.id;
+  const rows = [...open.filter((item) => !isElsewhere(item)), ...open.filter(isElsewhere), ...checked];
 
   return (
     <>
@@ -42,16 +26,6 @@ export function ShoppingList({ active, current, lists, onOpen }: BaseProps) {
           {t.offline}{waiting > 0 && ` ${t.waitingToSend}: ${waiting}.`}
         </p>
       )}
-      {stores.length > 0 && (
-        <div className="chips store-filter" role="group" aria-label={t.store}>
-          <button type="button" aria-pressed={storeId === null} onClick={() => setStoreId(null)}>{t.allStores}</button>
-          {stores.map((store) => (
-            <button type="button" key={store.id} aria-pressed={storeId === store.id} onClick={() => setStoreId(store.id)}>
-              {store.name} <span className={storeId === store.id ? undefined : 'muted'}>{store.count}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {items?.length === 0 && (
         <section className="empty">
           <Icon name="list" size={56} />
@@ -59,76 +33,147 @@ export function ShoppingList({ active, current, lists, onOpen }: BaseProps) {
         </section>
       )}
       {!items && !offline && <p className="muted" role="status">{t.loading}</p>}
-      {open.length > 0 && <ul className="list-rows">{sorted.map(row)}</ul>}
-      {checked.length > 0 && (
-        <>
-          <div className="with-icon list-done">
-            <h3>{t.gotIt} <span className="muted">{checked.length}</span></h3>
-            <button type="button" className="link" onClick={() => changeList({ type: 'clear', names: checked.map((item) => item.name) })}>{t.clearList}</button>
+      {rows.length > 0 && (
+        <div className="list-table">
+          <div className="list-head">
+            <span>{t.item}</span>
+            <StoreFilter stores={bestStores(open, store)} chosen={store} onChoose={setStore} />
+            <span>{t.bestPrice}</span>
           </div>
-          <ul className="list-rows">{checked.map(row)}</ul>
-        </>
+          <ul>
+            {rows.map((item) => {
+              const { groupId } = item;
+              return (
+                <Row
+                  key={fold(item.name)}
+                  item={item}
+                  dim={isElsewhere(item)}
+                  current={!!groupId && current?.id === groupId}
+                  onOpen={groupId ? () => onOpen({ kind: 'group', id: groupId }) : undefined}
+                />
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {checked.length > 0 && (
+        <button type="button" className="link" onClick={() => changeList({ type: 'clear', names: checked.map((item) => item.name) })}>
+          {t.clearChecked} ({checked.length})
+        </button>
       )}
     </>
   );
 }
 
-/** Stores with a price for something still to buy, the most useful first. The chosen one stays even when it has none left. */
-function countStores(open: ListItem[], chosen: string | null, all: ListItem[]) {
-  const stores = new Map<string, { id: string; name: string; count: number }>();
-  for (const item of open) {
-    for (const [id, name] of new Map(item.prices.map((price) => [price.storeId, price.storeName]))) {
-      const store = stores.get(id) ?? { id, name, count: 0 };
-      stores.set(id, { ...store, count: store.count + 1 });
-    }
+interface ListStore {
+  id: string;
+  name: string;
+  /** How many things still to buy are cheapest there. */
+  count: number;
+}
+
+/** The stores where something still to buy is cheapest. The chosen one stays even when nothing is left there. */
+function bestStores(open: ListItem[], chosen: ListStore | null): ListStore[] {
+  const stores = new Map<string, ListStore>();
+  if (chosen) stores.set(chosen.id, { ...chosen, count: 0 });
+  for (const { prices: [best] } of open) {
+    if (best) stores.set(best.storeId, { id: best.storeId, name: best.storeName, count: (stores.get(best.storeId)?.count ?? 0) + 1 });
   }
-  const kept = !!chosen && !stores.has(chosen) && all.flatMap((item) => item.prices).find((price) => price.storeId === chosen);
-  if (kept) stores.set(kept.storeId, { id: kept.storeId, name: kept.storeName, count: 0 });
   return [...stores.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-function Row({ item, price, storeName, current, onOpen }: {
+/** The title of the column. Tapping it opens the stores. */
+function StoreFilter({ stores, chosen, onChoose }: { stores: ListStore[]; chosen: ListStore | null; onChoose: (store: ListStore | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    // Safari does not move the focus to a tapped button, so losing the focus is not enough to close it.
+    const closeOutside = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeWithKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeWithKey);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeWithKey);
+    };
+  }, [open]);
+
+  function choose(store: ListStore | null) {
+    onChoose(store);
+    setOpen(false);
+  }
+
+  return (
+    <div className="store-filter" ref={box}>
+      <button
+        type="button"
+        className={chosen ? 'chosen' : undefined}
+        aria-expanded={open}
+        aria-label={chosen ? `${t.source}: ${chosen.name}` : t.source}
+        disabled={stores.length === 0}
+        onClick={() => setOpen(!open)}
+      >
+        {t.source} <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <ul>
+          <li><button type="button" aria-pressed={!chosen} onClick={() => choose(null)}>{t.allStores}</button></li>
+          {stores.map((store) => (
+            <li key={store.id}>
+              <button type="button" aria-pressed={store.id === chosen?.id} onClick={() => choose(store)}>
+                <span className="store-badge">{store.name}</span>
+                <span className="muted">{store.count}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Row({ item, dim, current, onOpen }: {
   item: ListItem;
-  /** The best one, in the chosen store when there is one. */
-  price: GroupPrice | undefined;
-  /** The chosen store. */
-  storeName: string | undefined;
+  /** Cheapest in another store. */
+  dim: boolean;
   current: boolean;
   /** Absent until the server knows the item. */
   onOpen: (() => void) | undefined;
 }) {
-  const elsewhere = price ? undefined : item.prices[0];
-  const shown = price ?? elsewhere;
-  const dim = !price && !item.checked;
+  const best = item.prices[0];
   return (
     <li className={item.checked ? 'done' : dim ? 'dim' : undefined}>
       <button
         type="button"
-        className="tick"
+        className="mark"
         role="checkbox"
         aria-checked={item.checked}
         aria-label={item.name}
         onClick={() => changeList({ type: item.checked ? 'uncheck' : 'check', name: item.name })}
       >
-        <span aria-hidden="true">{item.checked && '✓'}</span>
+        {best?.imageUrl ? <Thumb key={best.imageUrl} url={best.imageUrl} /> : <span className="thumb" aria-hidden="true">{item.name.charAt(0).toUpperCase()}</span>}
+        {item.checked && <span className="mark-done" aria-hidden="true">✓</span>}
       </button>
       <button type="button" className="row" aria-current={current || undefined} disabled={!onOpen} onClick={onOpen}>
-        {shown && <Thumb key={shown.imageUrl} url={shown.imageUrl} />}
         <span className="about">
           <strong>{item.name}</strong>
-          {item.checked ? (
-            item.checkedBy && <small className="muted">{item.checkedBy}</small>
-          ) : (
-            <small className="muted">{price ? describe(price) : missing(item, storeName, elsewhere)}</small>
-          )}
-          {!item.checked && price && <small><PriceDate date={price.observedAt} onlyOld /></small>}
+          <small>{best ? describe(best) : item.productCount ? t.noGroupPrices : t.nameOnly}</small>
         </span>
-        {shown && (
-          <span className="side">
-            <strong>{formatMoney(shown.price, shown.currency, locale)}</strong>
-            <span className={price && !item.checked ? 'good mono' : 'muted mono'}>{formatPpsu(shown.ppsu, shown.baseUnit, shown.currency, locale)}</span>
-          </span>
-        )}
+        <span>{best && <span className="store-badge">{best.storeName}</span>}</span>
+        <span className="side">
+          {best ? (
+            <>
+              <strong>{formatMoney(best.price, best.currency, locale)}</strong>
+              <span className="mono">{formatPpsu(best.ppsu, best.baseUnit, best.currency, locale)}</span>
+            </>
+          ) : '–'}
+        </span>
       </button>
     </li>
   );
@@ -136,12 +181,7 @@ function Row({ item, price, storeName, current, onOpen }: {
 
 function describe(price: GroupPrice): string {
   const quantity = formatQuantity(price.packageQty, price.packCount, price.baseUnit, locale);
-  return [price.storeName, `${price.productName} ${quantity}`, price.needsLoyalty && t.loyaltyShort].filter(Boolean).join(' · ');
-}
-
-function missing(item: ListItem, storeName: string | undefined, elsewhere: GroupPrice | undefined): string {
-  if (elsewhere) return `${t.noPriceAt} ${storeName} · ${t.bestAt} ${elsewhere.storeName}`;
-  return item.productCount ? t.noGroupPrices : t.nameOnly;
+  return `${price.productName} ${quantity}${price.needsLoyalty ? ` · ${t.loyaltyShort}` : ''}`;
 }
 
 const TYPING_PAUSE_MS = 250;

@@ -441,8 +441,8 @@ LEFT JOIN product_ratings r ON r.product_id = c.product_id;
 ### List
 1. Adicionar um produto ou grupo sempre adiciona o **grupo**.
 2. Cada linha mostra o melhor preço do grupo e o produto que o oferece.
-3. Com uma loja selecionada, a linha mostra o melhor preço **naquela loja**. Grupos sem preço nela ficam apagados.
-4. Tocar no círculo marca o item, que desce para **Já peguei**. Tocar no resto da linha abre a comparação do grupo.
+3. Escolher uma loja no título **Source** não muda nenhum valor: os itens com o melhor preço nela vão para o topo e os outros ficam apagados.
+4. Tocar na foto marca o item, que fica riscado e desce para o fim. Tocar no resto da linha abre a comparação do grupo, com o botão para remover da lista.
 5. A lista é uma só para todos. As mudanças vão pelo nome do grupo, com um identificador próprio, então podem esperar sem conexão e ser reenviadas sem repetir.
 
 ### Banco de teste

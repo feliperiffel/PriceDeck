@@ -24,10 +24,12 @@ export interface BaseProps {
  * A list from which products and groups open. On phones they cover it, with a way back. On wide
  * screens they open next to it.
  */
-export function Browser({ active, taps, children }: {
+export function Browser({ active, taps, isShoppingList, children }: {
   active: boolean;
   /** Counts the taps on the tab: each one goes back to the list. */
   taps: number;
+  /** Removing the open group from the shopping list closes it. */
+  isShoppingList?: boolean;
   children: (props: BaseProps) => ReactNode;
 }) {
   const [pages, setPages] = useState<Page[]>([]);
@@ -66,7 +68,7 @@ export function Browser({ active, taps, children }: {
           <button type="button" className="link" onClick={() => go((all) => all.slice(0, -1))}>← {t.back}</button>
         )}
         {page?.kind === 'product' && <ProductDetails id={page.id} active={active} lists={lists} unsaved={unsaved} onProduct={openProduct} />}
-        {page?.kind === 'group' && <GroupDetails id={page.id} active={active} onProduct={openProduct} />}
+        {page?.kind === 'group' && <GroupDetails id={page.id} active={active} onProduct={openProduct} onRemoved={isShoppingList ? () => setPages([]) : undefined} />}
         {!page && desktop && <p className="muted">{t.chooseItem}</p>}
       </div>
     </>
@@ -90,7 +92,12 @@ function ProductDetails({ id, ...page }: { id: string } & Omit<ProductPageProps,
   return <p className="muted" role="status">{t.loading}</p>;
 }
 
-function GroupDetails({ id, active, onProduct }: { id: string; active: boolean; onProduct: (id: string) => void }) {
+function GroupDetails({ id, active, onProduct, onRemoved }: {
+  id: string;
+  active: boolean;
+  onProduct: (id: string) => void;
+  onRemoved: (() => void) | undefined;
+}) {
   const [group, setGroup] = useState<GroupView | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -107,7 +114,7 @@ function GroupDetails({ id, active, onProduct }: { id: string; active: boolean; 
   if (!group) return <p className="muted" role="status">{t.loading}</p>;
   return (
     <>
-      <Panel title={group.name} action={<ListButton group={group.name} />}>
+      <Panel title={group.name} action={<ListButton group={group.name} onRemoved={onRemoved} />}>
         <Prices prices={group.prices} onProduct={onProduct} />
       </Panel>
       {group.withoutPrice.length > 0 && (

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- The list is now a table with the item, the store and the best price.
+- Tap the photo to check an item. It is crossed out and goes to the end of the list.
+- Tap **Source** to choose the store you are in. What is cheapest there goes to the top and the rest
+  fades. Prices no longer change with the store.
+- A group opened from the list has a button to remove it from the list.
+
 ## 0.4.0
 
 - Shopping list, shared by everyone at home. Each item is a group and shows its best price and the

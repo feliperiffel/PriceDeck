@@ -26,15 +26,15 @@ The live camera needs an HTTPS address. On other connections PriceDeck uses phot
 ## List
 
 Everyone at home shares one list. Its items are groups, so each one shows the cheapest product per
-kg, litre or unit, and where it is.
+kg, litre or unit, with its store and price.
 
 - Type in **Add to the list** to find a group or a product. A name that does not exist is added too,
-  and can get its products later. Products and groups also have a **+ List** button. Tap it again to
-  take the group off the list.
-- Tap the circle when you get an item. It moves to **Already got**, where **Clear** removes them all.
-  Tap the rest of the row to compare the prices.
-- Choose a store to see its prices. Items without a price there go to the end and say where they are
-  cheaper.
+  and can get its products later. Products and groups also have a **+ List** button.
+- Tap the photo when you get an item. It is crossed out and goes to the end. **Clear checked items**
+  removes them all.
+- Tap the rest of the row to compare the prices of the group, or to remove it from the list.
+- Tap **Source** to choose the store you are in. What is cheapest there goes to the top and the rest
+  fades. The prices stay the same.
 - Without a signal you can keep using a list that is already open. The changes are sent when the
   connection returns. Opening PriceDeck needs a connection.
 
